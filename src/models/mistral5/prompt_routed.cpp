@@ -108,7 +108,7 @@ bool PromptPath::pool_room(size_t rows, cudaStream_t st) {
 
 // Opened once at the widest routed read, so nothing of it moves under a stream. Without room for it the reads stay passes.
 bool PromptPath::routed_open(cudaStream_t st) {
-    if (acts_ && pool_room(judged_pool_, st)) return true;
+    if (acts_) return pool_room(judged_pool_, st);   // refused: this read is a pass, the next one asks again
     const auto refuse = [&] {
         cudaStreamSynchronize(st);
         routed_close();
@@ -117,7 +117,6 @@ bool PromptPath::routed_open(cudaStream_t st) {
         basalt::log::warn("basalt mistral5", "prompt path: no page-locked room for routed reads, every read copies all off-card experts in");
         return false;
     };
-    if (acts_) return refuse();
     const Geometry& g = m_.geo();
     const core::ExpertTier* tier = m_.tier();
     const size_t R = kMaxChunk, P = R * g.n_used;
