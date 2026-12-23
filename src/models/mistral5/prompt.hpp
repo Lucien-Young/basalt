@@ -267,7 +267,9 @@ private:
     std::vector<int32_t> cnt_, chosen_, job_of_, order_;
     std::vector<char> quant_;
     std::vector<basalt::kernels::cpu::ExpertJobMulti> jobs_;
-    double copy_ms_ = 0;                            // measured: the link's time an expert,
+    double copy_ms_ = 0;                            // measured: the link's time an expert, at the start and by each routed layer,
+    cudaEvent_t link_ev_[2] = {nullptr, nullptr};   // around that layer's copies,
+    int link_timed_ = 0;                            // so many of them,
     double job_ms_ = 0, units_ = 0;                 // the pool's a full job (0 before its first batch),
     double card_ms_ = 0, card_rows_ = 0;            // and the card's a layer until its choices are back, over as many rows
     double pass_ms_ = 0;                            // the least a row and layer took in a pass: the card's part is not longer

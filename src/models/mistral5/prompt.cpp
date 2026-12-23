@@ -7,6 +7,7 @@
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/memcpy_batch.hpp"
+#include "basalt/core/on_device.hpp"
 #include "basalt/kernels/elementwise.hpp"
 #include "basalt/kernels/expert_plan.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
@@ -57,7 +58,7 @@ PromptPath::PromptPath(Mistral5Model& m) : m_(m), w_(std::make_unique<Work>()) {
 PromptPath::~PromptPath() {
     free_all();
     routed_close();
-    for (cudaEvent_t e : {copied_[0], copied_[1], done_[0], done_[1], staged_, pass_ev_[0], pass_ev_[1]})
+    for (cudaEvent_t e : {copied_[0], copied_[1], done_[0], done_[1], staged_, pass_ev_[0], pass_ev_[1], link_ev_[0], link_ev_[1]})
         if (e) cudaEventDestroy(e);
     if (io_h_) cudaFreeHost(io_h_);
     if (blas_) cublasDestroy((cublasHandle_t) blas_);
@@ -138,7 +139,8 @@ bool PromptPath::init(std::string& err) {
     cublasSetMathMode(h, CUBLAS_DEFAULT_MATH);
     if (routed_fits() && !m_.tier()->all_on_main()) {   // the link a routed read splits its experts by
         const double gbps = core::probe_h2d_gbps();
-        if (gbps > 0 && cudaEventCreate(&pass_ev_[0]) == cudaSuccess && cudaEventCreate(&pass_ev_[1]) == cudaSuccess) {
+        if (gbps > 0 && cudaEventCreate(&pass_ev_[0]) == cudaSuccess && cudaEventCreate(&pass_ev_[1]) == cudaSuccess &&
+            cudaEventCreate(&link_ev_[0]) == cudaSuccess && cudaEventCreate(&link_ev_[1]) == cudaSuccess) {
             copy_ms_ = (double) m_.pack().experts[0].blob_bytes / (gbps * 1e6);
             choices_.open(m_.geo().n_moe, m_.geo().n_expert, m_.geo().n_used);
         } else {
@@ -477,7 +479,8 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
             if (!dev) {
                 off_host_[(size_t) l * NE + e] = tier->host_blob(l, e);
                 off_pin_[(size_t) l * NE + e] = tier->pinned_blob(l, e) != nullptr;
-                if (routed_) dev = staging_;   // no pair reads the entry before the layer that stages it writes it
+                // no pair reads a routed read's entry before the layer that stages it writes it
+                if (routed_ && off_host_[(size_t) l * NE + e]) dev = staging_;
             }
             if (!dev) {
                 Staged x{0, tier->host_blob(l, e), m_.pack().experts[(size_t) l].blob_bytes};
@@ -612,7 +615,7 @@ void PromptPath::issue(int l, int rows) {
     // otherwise a second card's homes go out to the bounce first, on its own link, once the copies in of this half before have landed
     for (size_t card = 0; card < n_cards; ++card) {
         if (!on_card[card] || direct_of(card)) continue;
-        cudaSetDevice(m_.tier()->peers()[card]->device());
+        const core::OnDevice there(m_.tier()->peers()[card]->device());   // back on the main card also when a copy is refused
         cudaStreamWaitEvent(bounce_.st[card], copied_[b], 0);
         for (const Staged& x : ram_[(size_t) l]) {
             if (x.host || x.card != (int) card) continue;
@@ -622,7 +625,6 @@ void PromptPath::issue(int l, int rows) {
         }
         flush_copies(cudaMemcpyDeviceToHost, bounce_.st[card]);
         cudaEventRecord(bounce_.out[card * 2 + b], bounce_.st[card]);
-        cudaSetDevice(m_.device());
     }
     const auto queue = [&](int half, const Staged& x) {
         batch_dst_.push_back(staging_ + ((size_t) half * stage_n_ + x.k) * slot);

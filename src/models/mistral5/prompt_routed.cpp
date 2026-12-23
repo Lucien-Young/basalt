@@ -148,6 +148,12 @@ void PromptPath::experts_routed(int l, const float* lat, const int32_t* ids, int
     queue_copy(ids_h_, ids, (size_t) n * 4, cudaMemcpyDeviceToHost, st, "a layer's choices");
     queue_copy(lat_h_, lat, (size_t) rows * LT * 4, cudaMemcpyDeviceToHost, st, "a layer's activations");
     if (cudaStreamSynchronize(st) != cudaSuccess) throw std::runtime_error("mistral5 prompt: a layer's choices did not come back");
+    if (link_timed_ > 0) {   // the copies of the routed layer before: a link that was held up when it was probed does not stay slow
+        float ms = 0;
+        if (cudaEventElapsedTime(&ms, link_ev_[0], link_ev_[1]) != cudaSuccess) cudaGetLastError();
+        else if (ms > 0) copy_ms_ = 0.75 * copy_ms_ + 0.25 * ms / link_timed_;
+        link_timed_ = 0;
+    }
     if (l == 0) card_ms_ *= 0.5, card_rows_ *= 0.5;   // older reads count half as much as the next
     card_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / g.n_moe;
     card_rows_ += (double) rows / g.n_moe;
@@ -181,7 +187,9 @@ void PromptPath::experts_routed(int l, const float* lat, const int32_t* ids, int
         tab_h_[e] = to, tab_h_[NE + e] = to + down_off;
         cnt_[(size_t) e] = 0;   // the card's
     }
+    const bool timed = copies >= 32 && batch_dst_.size() == (size_t) copies && cudaEventRecord(link_ev_[0], st) == cudaSuccess;
     flush_copies(cudaMemcpyHostToDevice, st);
+    if (timed && cudaEventRecord(link_ev_[1], st) == cudaSuccess) link_timed_ = copies;
     // the pool's share: jobs of up to MAXT rows an expert
     std::fill(quant_.begin(), quant_.begin() + rows, 0);
     pool_turn();
