@@ -239,6 +239,14 @@ private:
     void routed_close();
     void experts_routed(int l, const float* lat, const int32_t* ids, int rows, float* out, cudaStream_t st);
     int stage_of(int off) const;
+    struct PoolPair {
+        int pair, expert;      // [row * n_used + choice]
+        const uint8_t* blob;   // the expert in RAM
+    };
+    void pool_turn();
+    void pool_pair(const PoolPair& p);
+    std::vector<PoolPair> late_;                    // pairs past the room cpu_out_ has: cpu_merge() runs them in turns
+    const basalt::kernels::cpu::NativeFmt* late_f_ = nullptr;
     bool routed_ = false;
     int cpu_n_ = 0;                                 // pairs the pool computes for the layer in hand
     bool cpu_pending_ = false;
@@ -262,7 +270,8 @@ private:
     double card_ms_ = 0, card_rows_ = 0;            // and the card's a layer until its choices are back, over as many rows
     double pass_ms_ = 0;                            // the least a row and layer took in a pass: the card's part is not longer
     cudaEvent_t pass_ev_[2] = {nullptr, nullptr};   // around a pass's layers,
-    int pass_rows_ = 0, timed_rows_ = 0;            // its rows so far, and all of them once the second is recorded
+    bool pass_timed_ = false;                       // whether the first is recorded,
+    int pass_rows_ = 0, timed_rows_ = 0;            // its rows so far, and all of them once the second is
     RoutedChoices choices_;
     int judged_rows_ = -1;                          // routed_pays()'s last answer
     bool judged_ = false;

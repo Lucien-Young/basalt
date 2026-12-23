@@ -693,7 +693,7 @@ void PromptPath::start(cudaStream_t st) {
     cudaEventRecord(done_[0], st);   // the previous pass has finished reading both buffers
     cudaEventRecord(done_[1], st);
     pass_rows_ = timed_rows_ = 0;
-    if (pass_ev_[1]) cudaEventRecord(pass_ev_[0], st);
+    pass_timed_ = pass_ev_[1] && cudaEventRecord(pass_ev_[0], st) == cudaSuccess;
 }
 
 // The one-matrix plan of a chunk's `rows` rows (bounds {0, rows} and its GEMM blocks), written when the rows change.
@@ -879,10 +879,7 @@ void PromptPath::experts(int l, const float* lat, const int32_t* ids, int rows, 
                     reinterpret_cast<const unsigned long long*>(dn_ptrs_ + (size_t) l * NE), route_act_, rows, ids, rows,
                     (int64_t) rows * g.n_used, out, st, colmajor_dn, m_.tier() && m_.tier()->fmt(l).down_sectors);
     if (l == 0) pass_rows_ += rows;
-    if (staging_ && !hold_ && l + 1 == g.n_moe && pass_ev_[1]) {
-        cudaEventRecord(pass_ev_[1], st);
-        timed_rows_ = pass_rows_;
-    }
+    if (staging_ && !hold_ && l + 1 == g.n_moe && pass_timed_ && cudaEventRecord(pass_ev_[1], st) == cudaSuccess) timed_rows_ = pass_rows_;
     if (staging_ && !hold_) {
         cudaEventRecord(done_[l % banks_], st);   // only the last chunk releases the layer's staging
         // Let the first sort and products launch before another transfer can block their first use.
