@@ -132,6 +132,8 @@ bool Session::prefill_step(const int32_t* tokens, const float* embeds, int& rows
     } catch (const std::exception& e) {
         prompt_->hold(false);
         err = e.what();
+        std::string rest;   // the path closes: nothing of this read is left for a next one
+        (void) prompt_end(rest);
         return false;
     }
     win_pos_ = pos0 + rows;

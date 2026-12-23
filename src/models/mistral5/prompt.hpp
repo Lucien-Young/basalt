@@ -153,6 +153,8 @@ public:
     bool routed_pays(int rows);
     /// Before a read: its pieces are judged by what is measured and off the card now.
     void judge_routed() { judged_rows_ = -1; }
+    /// The page-locked room of the routed reads back while the model sleeps; the stream has to be done with it.
+    void rest();
     bool routed() const { return routed_; }
     /// Pack paired-head SDSA indexer key and query panels into dead w_->go scratch (zero extra VRAM).
     bool prepare_idx_panels(const SdsaCache& c, int64_t pos_end, const float* qf, int rows, int heads,

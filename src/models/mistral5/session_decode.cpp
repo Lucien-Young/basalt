@@ -9,6 +9,7 @@
 #include "basalt/kernels/logprobs.hpp"
 #include "basalt/kernels/mx_vhead.hpp"
 #include "models/mistral5/experts.hpp"
+#include "models/mistral5/prompt.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -319,6 +320,7 @@ model::Result Session::set_low_memory(bool low, int64_t& expert_slots) {
     }
     if (!m_.experts()->prompt_begin(stream_, e) || cudaStreamSynchronize(stream_) != cudaSuccess)
         return {model::Status::Error, "mistral5: " + e};
+    if (low) prompt_->rest();
     expert_slots = t->gpu_slots();
     return {};
 }

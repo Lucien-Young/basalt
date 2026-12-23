@@ -69,7 +69,11 @@ bool PromptPath::routed_pays(int rows) {
     double card = card_rows_ > 0 ? card_ms_ / card_rows_ : pass_ms_ > 0 ? pass_ms_ : -1;
     if (pass_ms_ > 0 && rows > card_rows_) card = std::min(card, pass_ms_);
     if (card > 0) card *= (double) rows * g.n_moe;
-    return judged_ = mistral5::routed_pays(split, card, copies);
+    judged_ = mistral5::routed_pays(split, card, copies);
+    // Only routed reads measure the pool and the card's part. One that another load held up would keep every later read out, so what
+    // they measured fades a little with each read they refuse, and one is tried again.
+    if (!judged_ && card_rows_ > 0) job_ms_ *= 0.99, card_ms_ *= 0.99;
+    return judged_;
 }
 
 void PromptPath::routed_close() {
@@ -126,7 +130,7 @@ bool PromptPath::routed_open(cudaStream_t st) {
         cudaGetLastError();
         return refuse();
     }
-    if (!pool_room(judged_pool_, st)) return refuse();
+    if (!pool_room(std::max(judged_pool_, (size_t) 1), st)) return refuse();
     cnt_.assign((size_t) g.n_expert, 0);
     chosen_.assign((size_t) g.n_expert, 0);
     job_of_.assign((size_t) g.n_expert, -1);
@@ -238,7 +242,7 @@ void PromptPath::cpu_merge(float* out, cudaStream_t st) {
     if (!cpu_pending_) return;
     cpu_pending_ = false;
     const double ms = cpu_fut_.get();
-    if (units_ >= 32) job_ms_ = 0.75 * job_ms_ + 0.25 * ms / units_;
+    if (units_ >= 32 && late_.empty()) job_ms_ = 0.75 * job_ms_ + 0.25 * ms / units_;
     bk::scatter_rows_f32(cpu_out_, out, dst_h_, cpu_n_, m_.geo().n_latent, st);   // both page-locked: the card reads them in place
     for (size_t at = 0; at < late_.size();) {
         if (cudaStreamSynchronize(st) != cudaSuccess) throw std::runtime_error("mistral5 prompt: the pool's rows did not reach the card");

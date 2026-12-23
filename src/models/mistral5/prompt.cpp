@@ -237,6 +237,10 @@ void PromptPath::free_all() {
     hold_ = false;
 }
 
+void PromptPath::rest() {
+    if (!began_) routed_close();
+}
+
 int PromptPath::pass_limit() const { return kPassChunks; }
 
 void PromptPath::use(int s) {
@@ -251,7 +255,7 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
     const int want = std::min(fit_, (std::max(rows, 1) + kMinChunk - 1) / kMinChunk * kMinChunk);
     if (began_ && !aged_ && rows_ >= want) {   // the open buffers serve both ways, but for a staging opened for a routed read alone
         // narrower chunks than the read: each takes a pass of its own (one chunk a pass) or a routed read of its own
-        const bool routed = staging_ && (rows <= rows_ || pass_cap() == 1) && routed_pays(std::min(rows, rows_)) && routed_open(st);
+        const bool routed = staging_ && (rows <= rows_ || pass_slots() == 1) && routed_pays(std::min(rows, rows_)) && routed_open(st);
         if (routed || !small_) {
             if (routed_ && !routed) {   // the layers of the routed read before wrote their own entries: a pass reads its tables again
                 if (cudaMemcpyAsync((void*) up_ptrs_, up_h_.data(), up_h_.size() * sizeof(void*), cudaMemcpyHostToDevice, st) != cudaSuccess ||
@@ -678,13 +682,13 @@ void PromptPath::issue(int l, int rows) {
 void PromptPath::flush_copies(cudaMemcpyKind kind, cudaStream_t st) {
     if (batch_dst_.empty()) return;
     bool& ok = batch_ok_[kind == cudaMemcpyDeviceToHost ? 0 : kind == cudaMemcpyHostToDevice ? 1 : 2];
-    if (!(ok && core::memcpy_batch_async(batch_dst_, batch_src_, batch_len_, st))) {
-        ok = false;
-        for (size_t i = 0; i < batch_dst_.size(); ++i) queue_copy(batch_dst_[i], batch_src_[i], batch_len_[i], kind, st, "an expert's weights");
-    }
-    batch_dst_.clear();
-    batch_src_.clear();
-    batch_len_.clear();
+    std::vector<void*> dst;   // off the lists first: a refused copy throws, and nothing of them may come with a later read
+    decltype(batch_src_) src;
+    decltype(batch_len_) len;
+    dst.swap(batch_dst_), src.swap(batch_src_), len.swap(batch_len_);
+    if (ok && core::memcpy_batch_async(dst, src, len, st)) return;
+    ok = false;
+    for (size_t i = 0; i < dst.size(); ++i) queue_copy(dst[i], src[i], len[i], kind, st, "an expert's weights");
 }
 
 void PromptPath::start(cudaStream_t st) {
