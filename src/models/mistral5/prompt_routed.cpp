@@ -22,6 +22,7 @@ int PromptPath::stage_of(int off) const { return routed_ ? std::min(off, kRouted
 bool PromptPath::routed_fits() const {
     const core::ExpertTier* tier = m_.tier();
     if (!tier || !tier->pool() || !tier->peers().empty()) return false;
+    if (m_.vram_loan()) return false;   // the staging is one layer's then, a routed read copies into two
     const Geometry& g = m_.geo();
     for (int l = 0; l < g.n_moe; ++l)
         for (int e = 0; e < g.n_expert; ++e)
