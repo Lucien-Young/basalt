@@ -16,6 +16,7 @@
 #include "basalt/prefill/mx8_dense.hpp"
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/pass_plan.hpp"
+#include "models/mistral5/queued_copy.hpp"
 #include "models/mistral5/session_internal.hpp"
 
 #include <cublas_v2.h>
@@ -253,9 +254,9 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
         const bool routed = staging_ && (rows <= rows_ || pass_cap() == 1) && routed_pays(std::min(rows, rows_)) && routed_open(st);
         if (routed || !small_) {
             if (routed_ && !routed) {   // the layers of the routed read before wrote their own entries: a pass reads its tables again
-                cudaMemcpyAsync((void*) up_ptrs_, up_h_.data(), up_h_.size() * sizeof(void*), cudaMemcpyHostToDevice, st);
-                cudaMemcpyAsync((void*) dn_ptrs_, dn_h_.data(), dn_h_.size() * sizeof(void*), cudaMemcpyHostToDevice, st);
-                if (cudaStreamSynchronize(st) != cudaSuccess) {
+                if (cudaMemcpyAsync((void*) up_ptrs_, up_h_.data(), up_h_.size() * sizeof(void*), cudaMemcpyHostToDevice, st) != cudaSuccess ||
+                    cudaMemcpyAsync((void*) dn_ptrs_, dn_h_.data(), dn_h_.size() * sizeof(void*), cudaMemcpyHostToDevice, st) != cudaSuccess ||
+                    cudaStreamSynchronize(st) != cudaSuccess) {
                     err = "cannot write the prompt's expert tables";
                     return false;
                 }
@@ -516,9 +517,9 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
     if (reused)
         basalt::log::info("basalt mistral5", "prompt path: reading %d experts from the unused %llu MiB of the loan", reused,
                           (unsigned long long) (untouched >> 20));
-    cudaMemcpyAsync((void*) up_ptrs_, up.data(), up.size() * sizeof(void*), cudaMemcpyHostToDevice, st);
-    cudaMemcpyAsync((void*) dn_ptrs_, dn.data(), dn.size() * sizeof(void*), cudaMemcpyHostToDevice, st);
-    if (cudaStreamSynchronize(st) != cudaSuccess) {
+    if (cudaMemcpyAsync((void*) up_ptrs_, up.data(), up.size() * sizeof(void*), cudaMemcpyHostToDevice, st) != cudaSuccess ||
+        cudaMemcpyAsync((void*) dn_ptrs_, dn.data(), dn.size() * sizeof(void*), cudaMemcpyHostToDevice, st) != cudaSuccess ||
+        cudaStreamSynchronize(st) != cudaSuccess) {
         free_all();
         err = "cannot write the prompt's expert tables";
         return false;
@@ -668,7 +669,7 @@ void PromptPath::flush_copies(cudaMemcpyKind kind, cudaStream_t st) {
     bool& ok = batch_ok_[kind == cudaMemcpyDeviceToHost ? 0 : kind == cudaMemcpyHostToDevice ? 1 : 2];
     if (!(ok && core::memcpy_batch_async(batch_dst_, batch_src_, batch_len_, st))) {
         ok = false;
-        for (size_t i = 0; i < batch_dst_.size(); ++i) cudaMemcpyAsync(batch_dst_[i], batch_src_[i], batch_len_[i], kind, st);
+        for (size_t i = 0; i < batch_dst_.size(); ++i) queue_copy(batch_dst_[i], batch_src_[i], batch_len_[i], kind, st, "an expert's weights");
     }
     batch_dst_.clear();
     batch_src_.clear();

@@ -7,6 +7,7 @@
 #include "basalt/kernels/elementwise.hpp"
 #include "basalt/log.hpp"
 #include "basalt/platform/memory.hpp"
+#include "models/mistral5/queued_copy.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -137,8 +138,8 @@ void PromptPath::experts_routed(int l, const float* lat, const int32_t* ids, int
     const uint64_t slot = m_.stage_slot();
     const uint8_t* const* host = off_host_.data() + (size_t) l * NE;
     const auto t0 = std::chrono::steady_clock::now();
-    cudaMemcpyAsync(ids_h_, ids, (size_t) n * 4, cudaMemcpyDeviceToHost, st);
-    cudaMemcpyAsync(lat_h_, lat, (size_t) rows * LT * 4, cudaMemcpyDeviceToHost, st);
+    queue_copy(ids_h_, ids, (size_t) n * 4, cudaMemcpyDeviceToHost, st, "a layer's choices");
+    queue_copy(lat_h_, lat, (size_t) rows * LT * 4, cudaMemcpyDeviceToHost, st, "a layer's activations");
     if (cudaStreamSynchronize(st) != cudaSuccess) throw std::runtime_error("mistral5 prompt: a layer's choices did not come back");
     if (l == 0) card_ms_ *= 0.5, card_rows_ *= 0.5;   // older reads count half as much as the next
     card_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / g.n_moe;
@@ -173,7 +174,7 @@ void PromptPath::experts_routed(int l, const float* lat, const int32_t* ids, int
             batch_src_.push_back(host[e]);
             batch_len_.push_back(bytes);
         } else {
-            cudaMemcpyAsync(to, host[e], bytes, cudaMemcpyHostToDevice, st);
+            queue_copy(to, host[e], bytes, cudaMemcpyHostToDevice, st, "an expert's weights");
         }
         tab_h_[e] = to, tab_h_[NE + e] = to + down_off;
         cnt_[(size_t) e] = 0;   // the card's
@@ -214,9 +215,9 @@ void PromptPath::experts_routed(int l, const float* lat, const int32_t* ids, int
         });
         cpu_pending_ = true;
     }
-    cudaMemcpyAsync(ids_d_, ids_h_, (size_t) n * 4, cudaMemcpyHostToDevice, st);
-    cudaMemcpyAsync((void*) (up_ptrs_ + (size_t) l * NE), tab_h_, (size_t) NE * sizeof(void*), cudaMemcpyHostToDevice, st);
-    cudaMemcpyAsync((void*) (dn_ptrs_ + (size_t) l * NE), tab_h_ + NE, (size_t) NE * sizeof(void*), cudaMemcpyHostToDevice, st);
+    queue_copy(ids_d_, ids_h_, (size_t) n * 4, cudaMemcpyHostToDevice, st, "the card's share of the choices");
+    queue_copy((void*) (up_ptrs_ + (size_t) l * NE), tab_h_, (size_t) NE * sizeof(void*), cudaMemcpyHostToDevice, st, "a layer's expert table");
+    queue_copy((void*) (dn_ptrs_ + (size_t) l * NE), tab_h_ + NE, (size_t) NE * sizeof(void*), cudaMemcpyHostToDevice, st, "a layer's expert table");
     expert_products(g, eb_, reinterpret_cast<const unsigned long long*>(up_ptrs_ + (size_t) l * NE),
                     reinterpret_cast<const unsigned long long*>(dn_ptrs_ + (size_t) l * NE), route_act_, rows, ids_d_, rows,
                     (int64_t) rows * g.n_used, out, st, tier->sparse_down(), tier->fmt(l).down_sectors);
