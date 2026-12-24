@@ -18,7 +18,7 @@ inline constexpr int kRoutedPoolRows = 32768;
 /// The bytes between two latent rows as the pool reads them: 8-bit values with an eighth of scales and sums, to whole 64.
 inline size_t routed_act_stride(int n_latent) { return ((size_t) n_latent + (size_t) n_latent / 8 + 63) / 64 * 64; }
 
-/// The host memory of the routed reads, the same for every length: opened once, and again after a SLEEP.
+/// The host memory of the routed reads, the same for every length and opened once.
 struct RoutedRoom {
     uint64_t choices = 0;    ///< [rows * used] int32: the choices, and again the pairs of the pool's rows
     uint64_t latent = 0;     ///< [rows][latent] FP32

@@ -3,6 +3,7 @@
 #include "models/mistral5/prompt.hpp"
 
 #include "basalt/core/card_link.hpp"
+#include "basalt/core/device.hpp"
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/kernels/cpu/native_expert.hpp"
@@ -19,20 +20,19 @@ namespace basalt::models::mistral5 {
 namespace bk = basalt::kernels;
 
 // Whether the experts left the RAM for the routed reads' room (the dry run counts it by the same rule), and the link such a read splits
-// its experts by.
+// its experts by. A card that shares the host's memory opens none: its KV and buffers grow in what the experts leave.
 void PromptPath::routed_measure() {
-    if (!routed_fits() || m_.tier()->all_on_main()) return;
+    if (!routed_fits() || m_.tier()->all_on_main() || core::current_device_unified_memory()) return;
     const Geometry& g = m_.geo();
     const RoutedRoom room = routed_room(g.n_expert, g.n_used, g.n_latent);
-    const uint64_t need = room.pinned() + room.pageable, ram = m_.tier_ram_room();
-    uint64_t taken = m_.tier()->ram_bytes();
-    if (core::current_device_unified_memory())   // the card's experts came out of the same pool
-        for (const core::ExpertTier::CardSlots& c : m_.tier()->slots_by_card()) taken += c.bytes;
-    const bool opens = routed_room_opens(ram, taken, room);
-    basalt::log::info("basalt mistral5", "prompt path: routed reads need %llu MiB of RAM, the experts leave %llu%s",
-                      (unsigned long long) ((need + (1 << 20) - 1) >> 20), (unsigned long long) ((ram > taken ? ram - taken : 0) >> 20),
-                      opens ? "" : ": every read copies all off-card experts in");
-    if (!opens) return;
+    const uint64_t ram = m_.tier_ram_room(), taken = m_.tier()->ram_bytes();
+    if (!routed_room_opens(ram, taken, room)) {
+        basalt::log::info("basalt mistral5",
+                          "prompt path: routed reads need %llu MiB of RAM and the experts leave %llu, every read copies all off-card experts in",
+                          (unsigned long long) ((room.pinned() + room.pageable + (1 << 20) - 1) >> 20),
+                          (unsigned long long) ((ram > taken ? ram - taken : 0) >> 20));
+        return;
+    }
     const double gbps = core::probe_h2d_gbps();
     if (gbps > 0 && cudaEventCreate(&pass_ev_[0]) == cudaSuccess && cudaEventCreate(&pass_ev_[1]) == cudaSuccess &&
         cudaEventCreate(&link_ev_[0]) == cudaSuccess && cudaEventCreate(&link_ev_[1]) == cudaSuccess) {
@@ -44,11 +44,23 @@ void PromptPath::routed_measure() {
     }
 }
 
-void PromptPath::start_routed() {
-    if (copy_ms_ <= 0 || routed_open()) return;
-    cudaGetLastError();
-    routed_close();
-    basalt::log::warn("basalt mistral5", "prompt path: no page-locked room for routed reads, every read copies all off-card experts in");
+bool PromptPath::start_routed(std::string& err) {
+    if (copy_ms_ <= 0) return true;
+    if (routed_open()) {
+        const RoutedRoom room = routed_room(m_.geo().n_expert, m_.geo().n_used, m_.geo().n_latent);
+        basalt::log::info("basalt mistral5", "prompt path: routed reads hold %llu MiB of the %llu MiB of RAM the experts left",
+                          (unsigned long long) ((room.pinned() + room.pageable) >> 20),
+                          (unsigned long long) ((m_.tier_ram_room() - m_.tier()->ram_bytes()) >> 20));
+    } else {
+        cudaGetLastError();
+        routed_close();
+        basalt::log::warn("basalt mistral5", "prompt path: no page-locked room for routed reads, every read copies all off-card experts in");
+    }
+    // as after the tier's pins: past what the driver backs the card stops answering for good, so the start ends here, not a request
+    std::string dead;
+    if (core::devices_allocate({-1}, dead)) return true;
+    err = "the device cannot allocate after pinning the routed reads' room (" + dead + "); pin less with a smaller --resident-budget-gib";
+    return false;
 }
 
 int PromptPath::stage_of(int off) const { return routed_ ? std::min(off, kRoutedStage) : off; }

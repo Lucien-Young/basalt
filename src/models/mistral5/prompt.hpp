@@ -158,8 +158,8 @@ public:
     /// Before a read: its pieces are judged by what is measured and off the card now.
     void judge_routed() { judged_rows_ = -1; }
     /// The start's last step, after every buffer it cannot do without: the routed reads' host room. It stays, as the experts in RAM do,
-    /// until the model is unloaded. Where the system refuses it every read is a pass.
-    void start_routed();
+    /// until the model is unloaded. Where the system refuses it every read is a pass. False when the card no longer answers after it.
+    bool start_routed(std::string& err);
     bool routed() const { return routed_; }
     /// Pack paired-head SDSA indexer key and query panels into dead w_->go scratch (zero extra VRAM).
     bool prepare_idx_panels(const SdsaCache& c, int64_t pos_end, const float* qf, int rows, int heads,
