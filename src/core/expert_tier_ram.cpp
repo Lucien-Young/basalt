@@ -622,16 +622,12 @@ bool ExpertTier::land_ram(std::string& err) {
         }
         if (host_pinned)
             basalt::log::info(s_.area.c_str(), "RAM expert tier: %.2f GiB CUDA-pinned through host VMM", host_pinned / 1073741824.0);
-        if (s_.ram_mapped) {
-            ram_device_.assign((size_t) n_layers_, nullptr);
-            for (size_t l = 0; l < ram_pins_.size(); ++l) {
-                void* at = ram_pins_[l].allocation_backed ? ram_[l] : nullptr;   // host VMM: one address on both sides
-                if (!at && ram_pins_[l].registered_bytes && cudaHostGetDevicePointer(&at, ram_[l], 0) != cudaSuccess) {
-                    (void) cudaGetLastError();   // the layer's experts off the card stay with the CPU
-                    at = nullptr;
-                }
-                ram_device_[l] = static_cast<const uint8_t*>(at);
-            }
+        ram_device_.assign(s_.ram_mapped ? ram_pins_.size() : 0, nullptr);
+        for (size_t l = 0; l < ram_device_.size(); ++l) {
+            void* at = ram_pins_[l].allocation_backed ? ram_[l] : nullptr;   // host VMM: one address on both sides
+            if (!at && ram_pins_[l].registered_bytes && cudaHostGetDevicePointer(&at, ram_[l], 0) != cudaSuccess)
+                at = nullptr, (void) cudaGetLastError();   // the layer's experts off the card stay with the CPU
+            ram_device_[l] = static_cast<const uint8_t*>(at);
         }
         int unpinned = 0;
         for (const core::RamPin& p : ram_pins_) unpinned += p.registered_bytes == 0;
