@@ -639,6 +639,7 @@ bool Mistral5Model::open_tier(const model::LoadRequest& req, const Sizing& sizin
     }
     s.lend_segment = 128ull << 20;   // a long prompt borrows part of the copies (PromptPath::begin)
     s.sparse_down = true;
+    s.ram_mapped = req.gpus.cards.size() <= 1 && !req.diag_tier_frozen;   // decode windows read experts from RAM (experts.hpp)
     // The final layer is the drafter. Its weights keep the pack layout.
     if (slots_ == 1 && mtp_ && req.gpus.cards.size() <= 1 && g.n_moe == 28 && layers == g.n_moe + 1 &&
         g.n_expert == 512 && g.n_used == 10 && (req.expert_cache <= 0 || req.diag_tier_frozen))
@@ -706,7 +707,7 @@ bool Mistral5Model::pack_paired_downs(int rank, std::string& err) {
 model::Result Mistral5Model::attach(const model::LoadRequest& req, std::vector<std::unique_ptr<model::ModelSession>>& sessions) {
     if (tp2_) return attach_tp2(sessions);
     std::string err;
-    if (!tier_->attach(err) || !(experts_ = TierExperts::make(*this, *tier_, tier_rows_, err)))
+    if (!tier_->attach(err) || !(experts_ = TierExperts::make(*this, *tier_, tier_rows_, req.reproducible, err)))
         return {model::Status::Error, "mistral5: " + err};
     if (!pack_paired_downs(0, err)) return {model::Status::Error, "mistral5: " + err};
     // With homes on the card nothing can be lent, so KV growth tries to keep the prompt's room free beside them (and

@@ -89,8 +89,10 @@ If the startup log shows expert homes on the main card and long prompts fall bac
 `--expert-cache` can leave room for prompt staging. This can move more experts to the file tier and slow decode.
 
 - **Decode:** the card computes its resident experts from a table of their weights. Rows routed to the CPU pool go
-  through mapped memory while the card computes its own. When there is room for copies, experts a conversation keeps
-  routing to can replace cached copies of experts it stopped using.
+  through mapped memory while the card computes its own. When a layer of a window misses two or more experts and no
+  second card holds any, the card also reads part of them from pinned RAM over PCIe and computes those beside the
+  pool. The part starts at half, grows while the pool finishes last and shrinks while the card does. When there is room
+  for copies, experts a conversation keeps routing to can replace cached copies of experts it stopped using.
 - **Prompt:** a chunk reads every expert on the card. Each layer's off-card experts are copied to staging on the card
   two layers ahead of the products. Experts on a second card travel directly when peer access and a test copy succeed,
   otherwise through a page-locked host buffer. The expert hidden rows reuse the mixer's projection buffer, and DeltaProduct and
