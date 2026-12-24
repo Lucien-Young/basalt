@@ -52,15 +52,16 @@ always wins. It prints one `[server] auto` line, where `ram-experts` is the `res
 | `peer-exclusive` | Flash-Next only. On only with a peer card, when the full expert set does not fit in free RAM but the set without the peer's share does |
 | `resident` | Flash-Next only. Free RAM above the safety floor, capped at the experts the GPUs do not hold. On Windows and WSL2, when the copy is page-locked, its whole arena (the experts, the adaptive swaps' free places and the prompt path's lend region) is also capped at 45% of the machine's total RAM: the cap packs the hottest experts first, and keeps the lend region when the cap holds the whole set and the experts run on one card (a peer start pins the experts and places alone) |
 | `pool-affinity` | `auto` |
-| `pool-workers` | physical cores minus the host thread; on hybrid CPUs, P-cores minus one plus the E-cores (low-power E-cores take no worker where the Linux kernel lists them), and the first decode windows measure that count against the one with half the E-cores and keep the faster of the two (one info line names it; Inkling 2 Mini runs the half-E-core count unmeasured) |
+| `pool-workers` | physical cores minus the host thread; on hybrid CPUs, P-cores minus one plus the E-cores (low-power E-cores take no worker where the Linux kernel lists them), less where an eighth of the logical CPUs (at least two) would not stay free, and the first decode windows measure that count against the one with half the E-cores and keep the faster of the two (one info line names it; Inkling 2 Mini runs the half-E-core count unmeasured) |
 
 On a hybrid CPU with neither `pool-workers` nor `pool-affinity` given, the pool times two counts on the first decode
-windows: P-cores minus one plus half the E-cores, and P-cores minus one plus every E-core. It keeps the faster of the
-two; a result within 2% keeps the smaller count. A given `pool-workers` skips the measurement and runs that count. The
-measurement compares only those two counts and does not try a count between them. On some hybrid CPUs a count between
-the two is faster than both, so the automatic pick need not land on the fastest count for a given CPU, model and
-quantization;
-there it can pay to try a few values of `--pool-workers` with `basalt-bench`.
+windows: P-cores minus one plus half the E-cores, and P-cores minus one plus every E-core. Beside the host thread the
+second count leaves an eighth of the logical CPUs free, at least two, so on a hybrid CPU without SMT it is lower (20 on 8
+P-cores and 16 E-cores), but never below the first; where the two are equal nothing is measured. It keeps the faster of
+the two; a result within 2% keeps the smaller count. A given `pool-workers` skips the measurement and runs that
+count. The measurement compares only those two counts and does not try a count between them. On some hybrid CPUs a count
+between the two is faster than both, so the automatic pick need not land on the fastest count for a given CPU, model and
+quantization; there it can pay to try a few values of `--pool-workers` with `basalt-bench`.
 
 ## Server
 
@@ -186,7 +187,7 @@ namespace, supply its `namespace` alongside its `name`. The server offers only t
 | `vram-reserve-mib` | entry or engine | MiB | unset: each model's own spare (700 on Flash-Next, which lowers it to 300 on a card with too few slots; 544 on Qwen4-35B-A3B (700 on Windows and WSL2, which page device memory), also lowered to 300 on a card with too few slots; 1 GiB on Gemma 4, Inkling-2-Mini and Muse Glimmer 1.5; 1536 on Hy4-flash with one card, 512 a card on a split; 512 MiB on Mistral 5 Nano) | VRAM kept free on the main card for graphs, scratch and the head. Flash-Next and Qwen4-35B-A3B count what they load after the expert cache (the windows' buffers and graphs, what the first requests allocate) beside it, so that much is free once the engine is ready and between requests, and only a request's scratch comes out of it. A value given means the same on every model and is kept, 0 included. The one exception is a floor the model needs (128 MiB on Linux, 256 on Windows and WSL2, which a driver pages below; GLM's late-loading room can set it higher): a smaller value is raised to it, and the start log's `VRAM reserve` line says so. Inkling-2-Mini sizes its spill and sessions against the asked reserve and refuses a load that cannot meet it. |
 | `resident-experts` | entry or engine | switch | on with a profile | Qwen3.8-Flash-Next and Qwen4-35B-A3B. Keep experts the GPU does not hold in page-locked RAM. Falls back to a file mapping when RAM is short. |
 | `resident-budget-gib` | entry or engine | GiB | auto | At most N GiB of experts in RAM, hottest first. |
-| `mmap-experts` | entry or engine | switch | off | Qwen3.8-Flash-Next and Qwen4-35B-A3B. Use a file mapping instead of the RAM copy. The first rounds after a restart run slower while pages fault in, so drop them from benchmarks. |
+| `mmap-experts` | entry or engine | switch | off | Qwen3.8-Flash-Next, Qwen4-35B-A3B and Mistral 5 Nano. Use a file mapping instead of the RAM copy (Mistral 5 keeps VRAM homes pinned and backs off-card experts via mmap). The first rounds after a restart run slower while pages fault in, so drop them from benchmarks. |
 | `shared-expert-arena` | entry or engine | file path | off | Qwen3.8-Flash-Next and Qwen4-35B-A3B. One shared file for the resident arena across processes (put it on `/dev/shm`). The first engine fills it. Later engines reuse it while the source file is unchanged. After replacing or modifying the pack, use a new arena file. |
 | `expert-profile` | entry or engine | file | `data/profiles/<arch>-<layers>x<experts>.prof` | Which experts start in VRAM. |
 | `expert-profile-save` | entry or engine | file | off | Qwen4-35B-A3B and Flash-Next. Save the adaptive tier's learned placement on exit and between requests. The next start reads it. |
