@@ -4,6 +4,7 @@
 
 #include "basalt/core/card_link.hpp"
 #include "basalt/core/expert_tier.hpp"
+#include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/kernels/cpu/native_expert.hpp"
 #include "basalt/kernels/elementwise.hpp"
 #include "basalt/log.hpp"
@@ -17,33 +18,37 @@
 namespace basalt::models::mistral5 {
 namespace bk = basalt::kernels;
 
-// The link a routed read splits its experts by, measured once when the path opens, and the reads' host room, opened then from what the
-// expert tier left (the dry run counts it by the same rule).
+// Whether the experts left the RAM for the routed reads' room (the dry run counts it by the same rule), and the link such a read splits
+// its experts by.
 void PromptPath::routed_measure() {
     if (!routed_fits() || m_.tier()->all_on_main()) return;
     const Geometry& g = m_.geo();
     const RoutedRoom room = routed_room(g.n_expert, g.n_used, g.n_latent);
-    const uint64_t ram = m_.tier_ram_room(), taken = m_.tier()->ram_bytes();
-    if (!routed_room_opens(ram, taken, room)) {
-        basalt::log::info("basalt mistral5", "prompt path: routed reads need %llu MiB of RAM and the experts leave %llu, every read copies "
-                          "all off-card experts in", (unsigned long long) ((room.pinned() + room.pageable) >> 20),
-                          (unsigned long long) ((ram > taken ? ram - taken : 0) >> 20));
-        return;
-    }
+    const uint64_t need = room.pinned() + room.pageable, ram = m_.tier_ram_room();
+    uint64_t taken = m_.tier()->ram_bytes();
+    if (core::current_device_unified_memory())   // the card's experts came out of the same pool
+        for (const core::ExpertTier::CardSlots& c : m_.tier()->slots_by_card()) taken += c.bytes;
+    const bool opens = routed_room_opens(ram, taken, room);
+    basalt::log::info("basalt mistral5", "prompt path: routed reads need %llu MiB of RAM, the experts leave %llu%s",
+                      (unsigned long long) ((need + (1 << 20) - 1) >> 20), (unsigned long long) ((ram > taken ? ram - taken : 0) >> 20),
+                      opens ? "" : ": every read copies all off-card experts in");
+    if (!opens) return;
     const double gbps = core::probe_h2d_gbps();
     if (gbps > 0 && cudaEventCreate(&pass_ev_[0]) == cudaSuccess && cudaEventCreate(&pass_ev_[1]) == cudaSuccess &&
         cudaEventCreate(&link_ev_[0]) == cudaSuccess && cudaEventCreate(&link_ev_[1]) == cudaSuccess) {
         copy_ms_ = (double) m_.pack().experts[0].blob_bytes / (gbps * 1e6);
         choices_.open(g.n_moe, g.n_expert, g.n_used);
-        routed_open(copy_);
     } else {
         cudaGetLastError();
-        basalt::log::warn("basalt mistral5", "prompt path: the link was not measured, short reads copy every off-card expert in");
+        basalt::log::warn("basalt mistral5", "prompt path: the link was not measured, every read copies all off-card experts in");
     }
 }
 
-void PromptPath::rest() {
-    if (!began_) routed_close();
+void PromptPath::start_routed() {
+    if (copy_ms_ <= 0 || routed_open()) return;
+    cudaGetLastError();
+    routed_close();
+    basalt::log::warn("basalt mistral5", "prompt path: no page-locked room for routed reads, every read copies all off-card experts in");
 }
 
 int PromptPath::stage_of(int off) const { return routed_ ? std::min(off, kRoutedStage) : off; }
@@ -66,7 +71,7 @@ bool PromptPath::routed_fits() const {
 bool PromptPath::routed_pays(int rows) {
     if (rows == judged_rows_) return judged_;
     judged_rows_ = rows, judged_ = false;
-    if (rows < 1 || rows > kMaxChunk || copy_ms_ <= 0 || !routed_fits()) return false;
+    if (rows < 1 || rows > kMaxChunk || !acts_ || !routed_fits()) return false;   // acts_: the room is open
     const Geometry& g = m_.geo();
     const core::ExpertTier* tier = m_.tier();
     if (timed_rows_ > 0) {
@@ -117,18 +122,8 @@ void PromptPath::routed_close() {
     acts_ = nullptr;
 }
 
-// The room of routed_room(), whole at once, so nothing of it grows or moves under a stream: at the start, and by the first routed read
-// after a SLEEP gave it back. Where the system refuses it the reads stay passes.
-bool PromptPath::routed_open(cudaStream_t st) {
-    if (acts_) return true;
-    const auto refuse = [&] {
-        cudaStreamSynchronize(st);
-        routed_close();
-        copy_ms_ = 0;   // routed_pays() says no from now on
-        judged_ = false;
-        basalt::log::warn("basalt mistral5", "prompt path: no page-locked room for routed reads, every read copies all off-card experts in");
-        return false;
-    };
+// The room of routed_room(), whole at once: nothing of it grows or moves under a stream.
+bool PromptPath::routed_open() {
     const Geometry& g = m_.geo();
     const core::ExpertTier* tier = m_.tier();
     const RoutedRoom room = routed_room(g.n_expert, g.n_used, g.n_latent);
@@ -137,10 +132,8 @@ bool PromptPath::routed_open(cudaStream_t st) {
     const auto pin = [](void* p, size_t n) { return cudaHostAlloc((void**) p, n, cudaHostAllocMapped) == cudaSuccess; };
     if (!pin(&ids_h_, room.choices) || !pin(&dst_h_, room.choices) || !pin(&lat_h_, room.latent) || !pin(&tab_h_, room.table) ||
         !pin(&cpu_out_, room.pool) || cudaMalloc((void**) &ids_d_, room.choices) != cudaSuccess ||
-        !(acts_ = (uint8_t*) platform::alloc_aligned((size_t) kRoutedRows * act_stride_, 64))) {
-        cudaGetLastError();
-        return refuse();
-    }
+        !(acts_ = (uint8_t*) platform::alloc_aligned((size_t) kRoutedRows * act_stride_, 64)))
+        return false;
     cnt_.assign((size_t) g.n_expert, 0);
     chosen_.assign((size_t) g.n_expert, 0);
     job_of_.assign((size_t) g.n_expert, -1);

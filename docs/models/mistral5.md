@@ -81,7 +81,8 @@ The `mistral5` architecture (code in `src/models/mistral5`):
   the engine has only a pass's time to go by, which holds the copies too: reads that are all of one length can stay passes.
   A length the estimate refuses is tried again now and then. The choices, the rows and the pool's results need about 160 MiB of
   RAM, which the start takes once from what the experts leave above the reserve, and `--gpu-plan` counts there. No expert gives up
-  its place for it: with less left the log says so and every read copies the off-card experts in.
+  its place for it: with less left the log says so and every read copies the off-card experts in. So does every read of a start
+  that held all experts on the card, also when the KV later takes some of their places.
   The MXFP8 projections are W8A8 products on the FP8 block-scaled tensor cores (activations rounded to E4M3 per 32 values); the experts are grouped by expert on the
   int8 tensor cores against their MXFP4 bytes in place; the DeltaProduct state is kept as the rows go. Shorter reads run
   as decode windows.

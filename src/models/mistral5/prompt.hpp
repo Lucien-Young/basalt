@@ -157,8 +157,9 @@ public:
     bool routed_pays(int rows);
     /// Before a read: its pieces are judged by what is measured and off the card now.
     void judge_routed() { judged_rows_ = -1; }
-    /// The page-locked room of the routed reads back while the model sleeps; the stream has to be done with it.
-    void rest();
+    /// The start's last step, after every buffer it cannot do without: the routed reads' host room. It stays, as the experts in RAM do,
+    /// until the model is unloaded. Where the system refuses it every read is a pass.
+    void start_routed();
     bool routed() const { return routed_; }
     /// Pack paired-head SDSA indexer key and query panels into dead w_->go scratch (zero extra VRAM).
     bool prepare_idx_panels(const SdsaCache& c, int64_t pos_end, const float* qf, int rows, int heads,
@@ -244,7 +245,7 @@ private:
     // ---- a routed read (routed_pays())
     bool routed_fits() const;
     void routed_measure();
-    bool routed_open(cudaStream_t st);
+    bool routed_open();
     void routed_close();
     void experts_routed(int l, const float* lat, const int32_t* ids, int rows, float* out, cudaStream_t st);
     int stage_of(int off) const;

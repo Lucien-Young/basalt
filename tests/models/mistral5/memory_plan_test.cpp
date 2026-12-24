@@ -17,12 +17,13 @@ constexpr uint64_t GiB = 1ull << 30;
 constexpr int layers = 28, experts = 512;
 constexpr uint64_t blob = 3342336;   // two MXFP4 matrices of 768 x 4096
 constexpr uint64_t unit = layers * blob;
-uint64_t available = 50 * GiB;
+uint64_t available = 50 * GiB, container = ~uint64_t{0};
 }  // namespace
 
 namespace basalt::platform {
 bool host_available_memory(HostMemory& h, const std::string&, const std::string&, const std::string&) {
     h.host_available = h.host_pinnable = h.available = h.pinnable = available;
+    h.cgroup_available = container;
     return true;
 }
 uint64_t total_physical_memory() { return 64 * GiB; }
@@ -60,6 +61,7 @@ bool open_pack(const std::string&, Pack& p, std::string&) {
     p.geo.context_length = 262144;
     p.experts.assign(layers, ExpertLayer{39, 39, 0, blob});
     for (const char* name : {"output", "output_norm", "readout"}) p.tensors[name].bytes = 4096;
+    p.tensors["token_embd"].bytes = GiB;   // page-locked beside the tier
     return true;
 }
 
@@ -157,6 +159,10 @@ int main() {
     ask.req.expert_cache = 0;
     available = 52 * GiB;
     want(Counted, "RAM to spare");
+    container = 50 * GiB;
+    want(None, "a container that holds every expert and not the room");
+    if (plan(false).host.expert_bytes != experts * unit) std::fprintf(stderr, "the container does not hold every expert\n"), ++failures;
+    container = ~uint64_t{0};
     ask.req.expert_cache = 448;
     want(Counted, "few experts on the card");
     ask.req.expert_cache = 0;

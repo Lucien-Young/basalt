@@ -313,7 +313,7 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
     const int want = std::min(fit_, (std::max(rows, 1) + kMinChunk - 1) / kMinChunk * kMinChunk);
     if (began_ && !aged_ && rows_ >= want) {   // the open buffers serve both ways, but for a staging opened for a routed read alone
         // narrower chunks than the read: each takes a pass of its own (one chunk a pass) or a routed read of its own
-        const bool routed = staging_ && (rows <= rows_ || pass_slots() == 1) && routed_pays(std::min(rows, rows_)) && routed_open(st);
+        const bool routed = staging_ && (rows <= rows_ || pass_slots() == 1) && routed_pays(std::min(rows, rows_));
         if (routed || !small_) {
             if (routed_ && !routed) {   // the layers of the routed read before wrote their own entries: a pass reads its tables again
                 if (cudaMemcpyAsync((void*) up_ptrs_, up_h_.data(), up_h_.size() * sizeof(void*), cudaMemcpyHostToDevice, st) != cudaSuccess ||
@@ -369,7 +369,7 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
     int most = most_off();
     off_host_.assign((size_t) NL * NE, nullptr);
     off_pin_.assign((size_t) NL * NE, 0);
-    routed_ = most > 0 && rows <= rows_ && routed_pays(rows) && routed_open(st);
+    routed_ = most > 0 && rows <= rows_ && routed_pays(rows);
     bool shrunk = false;
     // the full-width chunks beside the first one of a pass (a pass copies each layer's experts in once for all of them) and the
     // stream of the short last piece when the read has one to ride (ride()): that piece is not one of the pass limit's chunks.
