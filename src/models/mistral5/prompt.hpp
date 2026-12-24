@@ -65,14 +65,15 @@ void expert_products(const Geometry& g, const ExpertBufs& b, const unsigned long
 class PromptPath {
 public:
     static constexpr int kMaxChunk = 16384;
+    static_assert(kMaxChunk == kRoutedRows, "a routed read's host room is sized for a whole chunk");
     static constexpr int kHomeChunk = 8192;   // the chunk held beside the tier and elastic KV (as DeepSeek/ERNIE hold 8192)
     static constexpr int kMinChunk = 512;
 
     explicit PromptPath(Mistral5Model& m);
     ~PromptPath();
     bool init(std::string& err);
-    /// The device bytes the placement holds for it (the rest is borrowed while prompts are read; a routed read keeps its choices'
-    /// few hundred KiB once it has run).
+    /// The device bytes the placement holds for it (the rest is borrowed while prompts are read; the routed reads'
+    /// choices keep a few hundred KiB).
     static uint64_t bytes(const Geometry&, int64_t) { return 0; }
     /// The device bytes of the prompt path's work buffers for a chunk of `rows` rows, beside its margin.
     static uint64_t buffer_bytes(const Geometry& g, int64_t context, int rows);
@@ -244,7 +245,6 @@ private:
     bool routed_fits() const;
     void routed_measure();
     bool routed_open(cudaStream_t st);
-    bool pool_room(size_t rows, cudaStream_t st);
     void routed_close();
     void experts_routed(int l, const float* lat, const int32_t* ids, int rows, float* out, cudaStream_t st);
     int stage_of(int off) const;
@@ -254,7 +254,7 @@ private:
     };
     void pool_turn();
     void pool_pair(const PoolPair& p);
-    std::vector<PoolPair> late_;                    // pairs past the room cpu_out_ has: cpu_merge() runs them in turns
+    std::vector<PoolPair> late_;                    // pairs past kRoutedPoolRows: cpu_merge() runs them in turns
     const basalt::kernels::cpu::NativeFmt* late_f_ = nullptr;
     bool routed_ = false;
     int cpu_n_ = 0;                                 // pairs the pool computes for the layer in hand
@@ -266,18 +266,18 @@ private:
     int32_t* ids_h_ = nullptr;                      // pinned [rows * n_used] the choices, then the card's share of them
     int32_t* dst_h_ = nullptr;                      // pinned [rows * n_used] the pair of each of the pool's rows
     float* lat_h_ = nullptr;                        // pinned [rows][n_latent]
-    float* cpu_out_ = nullptr;                      // pinned [cpu_cap_][n_latent]
+    float* cpu_out_ = nullptr;                      // pinned [kRoutedPoolRows][n_latent]
     const void** tab_h_ = nullptr;                  // pinned [2][n_expert] a layer's tables with its staged experts
     int32_t* ids_d_ = nullptr;                      // [rows * n_used] the card's share
     uint8_t* acts_ = nullptr;                       // [rows][act_stride_]
-    size_t act_stride_ = 0, cpu_cap_ = 0;
+    size_t act_stride_ = 0;
     std::vector<int32_t> cnt_, chosen_, job_of_, order_;
     std::vector<char> quant_;
     std::vector<basalt::kernels::cpu::ExpertJobMulti> jobs_;
     double copy_ms_ = 0;                            // measured: the link's time an expert, at the start and by each routed layer,
     cudaEvent_t link_ev_[2] = {nullptr, nullptr};   // around that layer's copies,
     int link_timed_ = 0;                            // so many of them,
-    double job_ms_ = 0, units_ = 0;                 // the pool's a full job (0 before its first batch),
+    double job_ms_ = 0, units_ = 0;                 // the pool's a full job (0 before its first batch; units_: those of its turn),
     double card_ms_ = 0, card_rows_ = 0;            // and the card's a layer until its choices are back, over as many rows
     double pass_ms_ = 0;                            // the least a row and layer took in a pass: the card's part is not longer
     cudaEvent_t pass_ev_[2] = {nullptr, nullptr};   // around a pass's layers,
@@ -286,7 +286,6 @@ private:
     RoutedChoices choices_;
     int judged_rows_ = -1;                          // routed_pays()'s last answer
     bool judged_ = false;
-    size_t judged_pool_ = 0;                        // the most rows a layer is expected to leave the pool then
     bool aged_ = false;                             // windows_ran()
     bool small_ = false;                            // the path was opened for a routed read: a pass opens it again
     uint64_t r_layers_ = 0, r_copies_ = 0, r_cpu_ = 0, r_off_ = 0;

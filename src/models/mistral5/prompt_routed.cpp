@@ -17,14 +17,25 @@
 namespace basalt::models::mistral5 {
 namespace bk = basalt::kernels;
 
-// The link a routed read splits its experts by, measured once when the path opens.
+// The link a routed read splits its experts by, measured once when the path opens, and the reads' host room, opened then from what the
+// expert tier left (the dry run counts it by the same rule).
 void PromptPath::routed_measure() {
     if (!routed_fits() || m_.tier()->all_on_main()) return;
+    const Geometry& g = m_.geo();
+    const RoutedRoom room = routed_room(g.n_expert, g.n_used, g.n_latent);
+    const uint64_t ram = m_.tier_ram_room(), taken = m_.tier()->ram_bytes();
+    if (!routed_room_opens(ram, taken, room)) {
+        basalt::log::info("basalt mistral5", "prompt path: routed reads need %llu MiB of RAM and the experts leave %llu, every read copies "
+                          "all off-card experts in", (unsigned long long) ((room.pinned() + room.pageable) >> 20),
+                          (unsigned long long) ((ram > taken ? ram - taken : 0) >> 20));
+        return;
+    }
     const double gbps = core::probe_h2d_gbps();
     if (gbps > 0 && cudaEventCreate(&pass_ev_[0]) == cudaSuccess && cudaEventCreate(&pass_ev_[1]) == cudaSuccess &&
         cudaEventCreate(&link_ev_[0]) == cudaSuccess && cudaEventCreate(&link_ev_[1]) == cudaSuccess) {
         copy_ms_ = (double) m_.pack().experts[0].blob_bytes / (gbps * 1e6);
-        choices_.open(m_.geo().n_moe, m_.geo().n_expert, m_.geo().n_used);
+        choices_.open(g.n_moe, g.n_expert, g.n_used);
+        routed_open(copy_);
     } else {
         cudaGetLastError();
         basalt::log::warn("basalt mistral5", "prompt path: the link was not measured, short reads copy every off-card expert in");
@@ -54,7 +65,7 @@ bool PromptPath::routed_fits() const {
 
 bool PromptPath::routed_pays(int rows) {
     if (rows == judged_rows_) return judged_;
-    judged_rows_ = rows, judged_ = false, judged_pool_ = 0;
+    judged_rows_ = rows, judged_ = false;
     if (rows < 1 || rows > kMaxChunk || copy_ms_ <= 0 || !routed_fits()) return false;
     const Geometry& g = m_.geo();
     const core::ExpertTier* tier = m_.tier();
@@ -80,9 +91,8 @@ bool PromptPath::routed_pays(int rows) {
         int n = 0;
         for (int e = 0; e < g.n_expert; ++e) n += off[(size_t) e] = tier->locate(l, e).dev == nullptr;
         const RoutedSplit s = choices_.expect(l, off.data(), rows, 2 * std::min(n, kRoutedStage), bk::cpu::MAXT, copy_ms_, job_ms_);
-        split += std::max(s.copies * copy_ms_, s.pool_units * job_ms_);
+        split += routed_layer_ms(s, copy_ms_, job_ms_);
         copies += n * copy_ms_;
-        judged_pool_ = std::max(judged_pool_, (size_t) s.pool_rows);
     }
     // a few rows cost more each than many: a pass's time bounds the reads longer than the routed ones before
     double card = card_rows_ > 0 ? card_ms_ / card_rows_ : pass_ms_ > 0 ? pass_ms_ : -1;
@@ -105,29 +115,12 @@ void PromptPath::routed_close() {
     lat_h_ = cpu_out_ = nullptr;
     tab_h_ = nullptr;
     acts_ = nullptr;
-    cpu_cap_ = 0;
 }
 
-// Page-locked room for `rows` of the pool's rows, or the room there was. The card reads the rows before in place, so they are done
-// first.
-bool PromptPath::pool_room(size_t rows, cudaStream_t st) {
-    if (rows <= cpu_cap_) return true;
-    float* more = nullptr;
-    const size_t cap = std::max(rows * 3 / 2, (size_t) 4096);
-    if (cudaHostAlloc((void**) &more, cap * m_.geo().n_latent * 4, cudaHostAllocMapped) != cudaSuccess) {
-        cudaGetLastError();
-        return false;
-    }
-    cudaStreamSynchronize(st);
-    if (cpu_out_) cudaFreeHost(cpu_out_);
-    cpu_out_ = more;
-    cpu_cap_ = cap;
-    return true;
-}
-
-// Opened once at the widest routed read, so nothing of it moves under a stream. Without room for it the reads stay passes.
+// The room of routed_room(), whole at once, so nothing of it grows or moves under a stream: at the start, and by the first routed read
+// after a SLEEP gave it back. Where the system refuses it the reads stay passes.
 bool PromptPath::routed_open(cudaStream_t st) {
-    if (acts_) return pool_room(judged_pool_, st);   // refused: this read is a pass, the next one asks again
+    if (acts_) return true;
     const auto refuse = [&] {
         cudaStreamSynchronize(st);
         routed_close();
@@ -138,21 +131,20 @@ bool PromptPath::routed_open(cudaStream_t st) {
     };
     const Geometry& g = m_.geo();
     const core::ExpertTier* tier = m_.tier();
-    const size_t R = kMaxChunk, P = R * g.n_used;
-    act_stride_ = 0;
+    const RoutedRoom room = routed_room(g.n_expert, g.n_used, g.n_latent);
+    act_stride_ = routed_act_stride(g.n_latent);
     for (int l = 0; l < g.n_moe; ++l) act_stride_ = std::max(act_stride_, (tier->fmt(l).act_bytes + 63) & ~(size_t) 63);
     const auto pin = [](void* p, size_t n) { return cudaHostAlloc((void**) p, n, cudaHostAllocMapped) == cudaSuccess; };
-    if (!pin(&ids_h_, P * 4) || !pin(&dst_h_, P * 4) || !pin(&lat_h_, R * g.n_latent * 4) ||
-        !pin(&tab_h_, (size_t) 2 * g.n_expert * sizeof(void*)) || cudaMalloc((void**) &ids_d_, P * 4) != cudaSuccess ||
-        !(acts_ = (uint8_t*) platform::alloc_aligned(R * act_stride_, 64))) {
+    if (!pin(&ids_h_, room.choices) || !pin(&dst_h_, room.choices) || !pin(&lat_h_, room.latent) || !pin(&tab_h_, room.table) ||
+        !pin(&cpu_out_, room.pool) || cudaMalloc((void**) &ids_d_, room.choices) != cudaSuccess ||
+        !(acts_ = (uint8_t*) platform::alloc_aligned((size_t) kRoutedRows * act_stride_, 64))) {
         cudaGetLastError();
         return refuse();
     }
-    if (!pool_room(std::max(judged_pool_, (size_t) 1), st)) return refuse();
     cnt_.assign((size_t) g.n_expert, 0);
     chosen_.assign((size_t) g.n_expert, 0);
     job_of_.assign((size_t) g.n_expert, -1);
-    quant_.assign(R, 0);
+    quant_.assign((size_t) kRoutedRows, 0);
     return true;
 }
 
@@ -187,9 +179,7 @@ void PromptPath::experts_routed(int l, const float* lat, const int32_t* ids, int
         if (cnt_[(size_t) e] > 0) order_.push_back(e);
     std::stable_sort(order_.begin(), order_.end(), [&](int a, int b) { return cnt_[(size_t) a] > cnt_[(size_t) b]; });
     const RoutedSplit split = routed_split(order_, cnt_, 2 * stage_n_, bk::cpu::MAXT, copy_ms_, job_ms_);
-    pool_room((size_t) split.pool_rows, st);   // refused: the pool's rows go in turns through the room there is (cpu_merge)
     const int copies = split.copies, left = split.pool_rows;
-    units_ = split.pool_units;
     std::copy(up_h_.begin() + (size_t) l * NE, up_h_.begin() + (size_t) (l + 1) * NE, tab_h_);
     std::copy(dn_h_.begin() + (size_t) l * NE, dn_h_.begin() + (size_t) (l + 1) * NE, tab_h_ + NE);
     const size_t down_off = (size_t) ((const uint8_t*) dn_h_[(size_t) l * NE] - (const uint8_t*) up_h_[(size_t) l * NE]);
@@ -209,7 +199,7 @@ void PromptPath::experts_routed(int l, const float* lat, const int32_t* ids, int
     const bool timed = copies >= 32 && batch_dst_.size() == (size_t) copies && cudaEventRecord(link_ev_[0], st) == cudaSuccess;
     flush_copies(cudaMemcpyHostToDevice, st);
     if (timed && cudaEventRecord(link_ev_[1], st) == cudaSuccess) link_timed_ = copies;
-    // the pool's share: jobs of up to MAXT rows an expert
+    // the pool's share: jobs of up to MAXT rows an expert, the rows past its room in turns (cpu_merge)
     std::fill(quant_.begin(), quant_.begin() + rows, 0);
     pool_turn();
     late_.clear();
@@ -217,11 +207,12 @@ void PromptPath::experts_routed(int l, const float* lat, const int32_t* ids, int
         for (int i = 0; i < n; ++i) {
             const int e = ids_h_[i];
             if (e < 0 || e >= NE || cnt_[(size_t) e] == 0) continue;
-            if ((size_t) cpu_n_ < cpu_cap_) pool_pair({i, e, host[e]});
+            if (cpu_n_ < kRoutedPoolRows) pool_pair({i, e, host[e]});
             else late_.push_back({i, e, host[e]});
             quant_[(size_t) (i / g.n_used)] = 1;
             ids_h_[i] = -1;   // the card leaves the pair out
         }
+    units_ = routed_turn_units(jobs_.size(), cpu_n_, bk::cpu::MAXT);
     if (cpu_n_ > 0) {
         const bk::cpu::NativeFmt* f = late_f_ = &tier->fmt(l);
         bk::cpu::ExpertPool* pool = tier->pool();
@@ -268,12 +259,12 @@ void PromptPath::cpu_merge(float* out, cudaStream_t st) {
     if (!cpu_pending_) return;
     cpu_pending_ = false;
     const double ms = cpu_fut_.get();
-    if (units_ >= 32 && late_.empty()) job_ms_ = 0.75 * job_ms_ + 0.25 * ms / units_;
+    if (units_ >= 32) job_ms_ = 0.75 * job_ms_ + 0.25 * ms / units_;
     bk::scatter_rows_f32(cpu_out_, out, dst_h_, cpu_n_, m_.geo().n_latent, st);   // both page-locked: the card reads them in place
     for (size_t at = 0; at < late_.size();) {
         if (cudaStreamSynchronize(st) != cudaSuccess) throw std::runtime_error("mistral5 prompt: the pool's rows did not reach the card");
         pool_turn();
-        while (at < late_.size() && (size_t) cpu_n_ < cpu_cap_) pool_pair(late_[at++]);
+        while (at < late_.size() && cpu_n_ < kRoutedPoolRows) pool_pair(late_[at++]);
         m_.tier()->pool()->run_split_multi_native(*late_f_, jobs_.data(), (int) jobs_.size());
         bk::scatter_rows_f32(cpu_out_, out, dst_h_, cpu_n_, m_.geo().n_latent, st);
     }

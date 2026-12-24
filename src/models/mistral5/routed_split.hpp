@@ -10,6 +10,41 @@
 
 namespace basalt::models::mistral5 {
 
+/// The longest routed read: one chunk of the prompt path.
+inline constexpr int kRoutedRows = 16384;
+/// The pool's rows of a layer that have page-locked room at once. A layer that leaves the pool more takes them in turns.
+inline constexpr int kRoutedPoolRows = 32768;
+
+/// The bytes between two latent rows as the pool reads them: 8-bit values with an eighth of scales and sums, to whole 64.
+inline size_t routed_act_stride(int n_latent) { return ((size_t) n_latent + (size_t) n_latent / 8 + 63) / 64 * 64; }
+
+/// The host memory of the routed reads, the same for every length: opened once, and again after a SLEEP.
+struct RoutedRoom {
+    uint64_t choices = 0;    ///< [rows * used] int32: the choices, and again the pairs of the pool's rows
+    uint64_t latent = 0;     ///< [rows][latent] FP32
+    uint64_t table = 0;      ///< [2][experts] addresses
+    uint64_t pool = 0;       ///< [kRoutedPoolRows][latent] FP32
+    uint64_t pageable = 0;   ///< [rows] activations as the pool reads them
+    uint64_t pinned() const { return 2 * choices + latent + table + pool; }
+};
+
+inline RoutedRoom routed_room(int experts, int used, int latent) {
+    RoutedRoom r;
+    r.choices = (uint64_t) kRoutedRows * used * sizeof(int32_t);
+    r.latent = (uint64_t) kRoutedRows * latent * sizeof(float);
+    r.table = (uint64_t) 2 * experts * sizeof(void*);
+    r.pool = (uint64_t) kRoutedPoolRows * latent * sizeof(float);
+    r.pageable = (uint64_t) kRoutedRows * routed_act_stride(latent);
+    return r;
+}
+
+/// Whether the start opens that room, for the engine and its dry run alike: `ram` is what the expert tier could take when it was sized
+/// (core::ram_tier_room), `taken` what it and the buffers beside it did take. The room only gets what is left, so no expert loses its
+/// place for it. Without it every read copies all off-card experts in.
+inline bool routed_room_opens(uint64_t ram, uint64_t taken, const RoutedRoom& r) {
+    return ram >= taken && ram - taken >= r.pinned() + r.pageable;
+}
+
 struct RoutedSplit {
     int copies = 0;          ///< the first experts of the order are copied in
     int pool_rows = 0;       ///< the rows of the others, the CPU pool's
@@ -21,6 +56,9 @@ struct RoutedSplit {
 inline double routed_units(int rows, int job_rows) {
     return 0.5 * ((rows + job_rows - 1) / job_rows) + 0.5 * rows / job_rows;
 }
+
+/// The work of a turn of the pool: `jobs` jobs that hold `rows` rows between them.
+inline double routed_turn_units(size_t jobs, int rows, int job_rows) { return 0.5 * (double) jobs + 0.5 * rows / job_rows; }
 
 /// `order`: the off-card experts a layer's rows chose, the most rows first; `rows[e]`: the rows of expert e. Experts are copied in from
 /// the front, at most `room`, until one more copy (`copy_ms` each) would end after the pool's work on the others (`job_ms` a full job).
@@ -80,6 +118,13 @@ private:
     std::vector<double> rows_;    // [layer]
     std::vector<int> expected_, order_;
 };
+
+/// What the link and the pool are expected to take for a layer, side by side. The rows past kRoutedPoolRows wait for their turn until the
+/// card has done its part, so their share of the pool's time comes on top.
+inline double routed_layer_ms(const RoutedSplit& s, double copy_ms, double job_ms) {
+    const double pool = s.pool_units * job_ms, first = s.pool_rows > kRoutedPoolRows ? pool * kRoutedPoolRows / s.pool_rows : pool;
+    return std::max(s.copies * copy_ms, first) + (pool - first);
+}
 
 /// Whether a routed read is expected to take less than a pass that copies every off-card expert in. All in milliseconds, summed over
 /// the layers: `split`, the link and the pool side by side; `card`, the card's work until the choices are back, or its upper bound

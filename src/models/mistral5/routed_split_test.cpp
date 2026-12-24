@@ -90,6 +90,24 @@ int main() {
     check(!pays(512, 0.068, 292, -1) && pays(512, 0.068, 292, 292 * 0.068 / 4096), "fast link: the time of a longer pass is enough to try one");
     check(!routed_pays(0, 5, 5), "the card's own work outlasts the copies: never");
 
+    // the host room: the same for every read, and only from what the experts leave
+    const RoutedRoom room = routed_room(NE, K, 768);
+    check(room.choices == 16384ull * 10 * 4 && room.latent == 16384ull * 768 * 4 && room.table == 2ull * 512 * sizeof(void*), "a chunk's rows");
+    check(room.pool == 32768ull * 768 * 4, "the pool's rows");
+    check(room.pinned() == 2 * room.choices + room.latent + room.table + room.pool, "the choices twice: the card's and the pool's");
+    check(routed_act_stride(768) == 896 && room.pageable == 16384ull * 896, "an activation: 768 values and 96 bytes, to whole 64");
+    const uint64_t need = room.pinned() + room.pageable, tier = 40ull << 30;
+    check(routed_room_opens(tier + need, tier, room) && !routed_room_opens(tier + need - 1, tier, room), "a byte short: no room");
+    check(!routed_room_opens(tier - 1, tier, room) && !routed_room_opens(0, 0, room), "a tier past its room, no reading of the RAM: no room");
+
+    // rows past the room wait for the card: below it a layer takes the longer of both sides, above it the pool's rest on top
+    RoutedSplit s;
+    s.copies = 100, s.pool_units = 1000, s.pool_rows = kRoutedPoolRows;
+    check(near(routed_layer_ms(s, 0.5, 0.07), 70) && near(routed_layer_ms(s, 1.0, 0.07), 100), "one turn: side by side");
+    s.pool_rows = 2 * kRoutedPoolRows;
+    check(near(routed_layer_ms(s, 0.5, 0.07), 50 + 35) && near(routed_layer_ms(s, 0.1, 0.07), 70), "two turns: the second after the card");
+    check(near(routed_turn_units(3, 20, 8), routed_units(20, 8)), "a turn's units are those of its jobs");
+
     if (failures) return 1;
     std::printf("mistral5 routed split: ok\n");
     return 0;
