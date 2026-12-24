@@ -2,6 +2,7 @@
 // host, the experts with the most rows over the link, the others by the CPU pool.
 #include "models/mistral5/prompt.hpp"
 
+#include "basalt/core/card_link.hpp"
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/kernels/cpu/native_expert.hpp"
 #include "basalt/kernels/elementwise.hpp"
@@ -15,6 +16,24 @@
 
 namespace basalt::models::mistral5 {
 namespace bk = basalt::kernels;
+
+// The link a routed read splits its experts by, measured once when the path opens.
+void PromptPath::routed_measure() {
+    if (!routed_fits() || m_.tier()->all_on_main()) return;
+    const double gbps = core::probe_h2d_gbps();
+    if (gbps > 0 && cudaEventCreate(&pass_ev_[0]) == cudaSuccess && cudaEventCreate(&pass_ev_[1]) == cudaSuccess &&
+        cudaEventCreate(&link_ev_[0]) == cudaSuccess && cudaEventCreate(&link_ev_[1]) == cudaSuccess) {
+        copy_ms_ = (double) m_.pack().experts[0].blob_bytes / (gbps * 1e6);
+        choices_.open(m_.geo().n_moe, m_.geo().n_expert, m_.geo().n_used);
+    } else {
+        cudaGetLastError();
+        basalt::log::warn("basalt mistral5", "prompt path: the link was not measured, short reads copy every off-card expert in");
+    }
+}
+
+void PromptPath::rest() {
+    if (!began_) routed_close();
+}
 
 int PromptPath::stage_of(int off) const { return routed_ ? std::min(off, kRoutedStage) : off; }
 

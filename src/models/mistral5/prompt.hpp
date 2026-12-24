@@ -242,6 +242,7 @@ private:
     void flush_copies(cudaMemcpyKind kind, cudaStream_t st);
     // ---- a routed read (routed_pays())
     bool routed_fits() const;
+    void routed_measure();
     bool routed_open(cudaStream_t st);
     bool pool_room(size_t rows, cudaStream_t st);
     void routed_close();

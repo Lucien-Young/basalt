@@ -172,17 +172,7 @@ bool PromptPath::init(std::string& err) {
     }
     blas_ = h;
     cublasSetMathMode(h, CUBLAS_DEFAULT_MATH);
-    if (routed_fits() && !m_.tier()->all_on_main()) {   // the link a routed read splits its experts by
-        const double gbps = core::probe_h2d_gbps();
-        if (gbps > 0 && cudaEventCreate(&pass_ev_[0]) == cudaSuccess && cudaEventCreate(&pass_ev_[1]) == cudaSuccess &&
-            cudaEventCreate(&link_ev_[0]) == cudaSuccess && cudaEventCreate(&link_ev_[1]) == cudaSuccess) {
-            copy_ms_ = (double) m_.pack().experts[0].blob_bytes / (gbps * 1e6);
-            choices_.open(m_.geo().n_moe, m_.geo().n_expert, m_.geo().n_used);
-        } else {
-            cudaGetLastError();
-            basalt::log::warn("basalt mistral5", "prompt path: the link was not measured, short reads copy every off-card expert in");
-        }
-    }
+    routed_measure();
     return open_bounce(err);
 }
 
@@ -293,10 +283,6 @@ void PromptPath::free_all() {
     pass_io_.clear();
     tail_streams_ = nullptr, tail_io_ = nullptr, tail_rows_ = 0;   // (the buffers are in bufs_)
     hold_ = false;
-}
-
-void PromptPath::rest() {
-    if (!began_) routed_close();
 }
 
 int PromptPath::pass_limit() const { return kPassChunks; }
