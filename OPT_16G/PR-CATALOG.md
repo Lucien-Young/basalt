@@ -197,13 +197,13 @@
 | 分组 | PR 数量 | 说明 |
 | --- | ---: | --- |
 | 1. 核心推荐（7 个：全部已合入本仓库 opt 分支） | **7** | 详见下方对应小表 |
-| 2. 场景特化可用 / 第二梯队（特定场景或配置下有用，含部分已在其他分支或需自解冲突的） | **24** | 详见下方对应小表 |
-| 3. Mistral 5 / 通用内核候选池（本次未纳入分支的剩余候选：已附状态、冲突标签、正文摘要，以后想挖新优化先翻这里） | **11** | 详见下方对应小表 |
+| 2. 场景特化可用 / 第二梯队（特定场景或配置下有用，含部分已在其他分支或需自解冲突的） | **23** | 详见下方对应小表 |
+| 3. Mistral 5 / 通用内核候选池（本次未纳入分支的剩余候选：已附状态、冲突标签、正文摘要，以后想挖新优化先翻这里） | **12** | 详见下方对应小表 |
 | 4. 官方代码已内置（不用重复打 PR：按合并时间精确分为“v0.11.0 已自带”和“最新 main 已带”） | **85** | 详见下方对应小表 |
 | 5. 不推荐 / 功能重叠 / 已证伪 / 已关闭过时 / 宽度不符（避免重复踩坑） | **30** | 详见下方对应小表 |
 | 6. 多卡专属（tp2 / tensor / peer / split，单张 5070 Ti 用不上） | **21** | 详见下方对应小表 |
 | 7. 其他模型专属或非默认量化格式内核（qwen4exp / muse / deepseek / gemma 等，或 EXL3/STQ/IQ/NVFP4 专家等非 M5 MXFP4 专家路径） | **109** | 详见下方对应小表 |
-| 8. 社区跑分提交、文档测试、聊天格式/LoRA/服务器调度工具等非提速类 | **37** | 详见下方对应小表 |
+| 8. 社区跑分提交、文档测试、聊天格式/LoRA/服务器调度工具等非提速类 | **38** | 详见下方对应小表 |
 | **合计** | **324** | 全部已于 2026-12-25 经 GitHub 官方 API 刷新最新状态 |
 
 
@@ -220,7 +220,7 @@
 | [#4487](https://github.com/jesdga95/basalt/pull/4487) | mistral5: let the card compute part of a layer's experts in RAM | 开放中/与main可干净合 | 7个核心PR | 精读代码/评论 | 详见第一类。#4487：层内 DDR5+PCIe 双总线分担未命中专家；专测 16GB 布局 conv +21%/struct +37%/prose +13%。在 opt/3、opt/7。 |
 
 
-### 2. 场景特化可用 / 第二梯队（特定场景或配置下有用，含部分已在其他分支或需自解冲突的）（24 个）
+### 2. 场景特化可用 / 第二梯队（特定场景或配置下有用，含部分已在其他分支或需自解冲突的）（23 个）
 
 | PR | 标题 | 调研时状态（API核验） | 细分 / 适用对象 | 研究深度 | 结论 / 理由 / 原文摘要 |
 | --- | --- | --- | --- | --- | --- |
@@ -232,9 +232,8 @@
 | [#3496](https://github.com/jesdga95/basalt/pull/3496) | core: stage VRAM promotions from pageable RAM layers through a pinned host ring | 开放中/与main有冲突 | 第二梯队候选 | 精读代码/评论 | 详见第二类。#3496：pageable RAM 层用 64MiB pinned 环晋升（Windows pin 不住时大用，CPU 耗时 -60%）；优先先保证全 pin，冲突在 lookup/ram.cpp。 |
 | [#3570](https://github.com/jesdga95/basalt/pull/3570) | mistral5: try one narrower chunk before dropping extra (#3509) | 开放中/与main有冲突 | 第二梯队候选 | 精读代码/评论 | 详见第二类。#3570：临界宽度先降一档 chunk 防单 chunk 一 pass 悬崖（Issue #3483/#3509）；rebase-needed。免编译可先试 vram-reserve-mib 384。 |
 | [#3624](https://github.com/jesdga95/basalt/pull/3624) | mistral5: speed up prompt reading when GPU memory is limited | 开放中/与main有冲突 | 第二梯队候选 | 精读代码/评论 | 详见第二类。#3624：--tiled-prefill 小组流式暂存，8GB 极限小卡 TTFT 88s→12s（7倍）；16GB 极少触发且默认关（有轻微 top-1 舍入差异）。 |
-| [#3658](https://github.com/jesdga95/basalt/pull/3658) | kernels: pin the q8_1 activation divisions with __fdiv_rn | 开放中/与main可干净合 | 视觉编码器(开--vision才用) | 正文摘要评估 | nativemmvq.cu is compiled with --usefastmath, so nativequantizeq81's xi / d (and amax / 127) is approximate there, while the fused q81 writers (mistral5 q81put in ops.cu) divide exactly. A quotient just under a tie then rounds…（注：Mistral 5 默认不带视觉运行，只有开启 --vision dynamic 看图时才走这条路径。） |
 | [#3668](https://github.com/jesdga95/basalt/pull/3668) | mistral5: a prompt's pictures read inside its text's chunks | 开放中/与main有冲突 | 视觉编码器(开--vision才用) | 正文摘要评估 | [需rebase、与main冲突] Mistral 5 now takes the server's mixed text-and-picture read (prefillmixedimages(), the path qwen4exp uses since 1918). A prompt's pictures are read inside its text's chunks instead of each picture, and each stretch of text…（注：Mistral 5 默认不带视觉运行，只有开启 --vision dynamic 看图时才走这条路径。） |
-| [#3721](https://github.com/jesdga95/basalt/pull/3721) | cuda: advance dense ring tiles without per-chunk division | 开放中/与main可干净合 | 视觉编码器(开--vision才用) | 正文摘要评估 | In densetcblock, keep separate (tile, chunk) positions for the asynchronous copies and the multiply loop. Each starts at (block index, 0) and advances one chunk per operation. At the last chunk, advance the tile by grid width and…（注：Mistral 5 默认不带视觉运行，只有开启 --vision dynamic 看图时才走这条路径。） |
+| [#3721](https://github.com/jesdga95/basalt/pull/3721) | cuda: advance dense ring tiles without per-chunk division | 开放中/与main有冲突 | dense ring tile 微内核-开放 | 正文摘要评估 | 在 dense_tc_block 里为异步拷贝和乘循环分别维护 (tile, chunk) 位置，省去每块除法：通用 dense 张量核微内核微调（作者 woodsonl 系列小内核之一），OPEN 状态，需核对是否命中 M5 dense 路径且幅度通常很小。研究深度：正文核对。 |
 | [#3877](https://github.com/jesdga95/basalt/pull/3877) | core, mistral5: enable --expert-profile-save learned placement persistence | 开放中/与main有冲突 | 第二梯队候选 | 精读代码/评论 | 详见第二类。#3877：--expert-profile-save 定期/退出保存学习画像防重启冷启动慢；注意内部 heat_ 与 #3676 同名不同义，别硬叠。 |
 | [#3878](https://github.com/jesdga95/basalt/pull/3878) | mistral5: report off-card expert share and cold/capture window timing | 开放中/与main有冲突 | 诊断观测可用 | 精读代码/评论 | 详见第二类。#3878：报告 off-card 专家占比与冷/图捕获窗口耗时；用于性能剖析诊断而非直接提速。 |
 | [#3970](https://github.com/jesdga95/basalt/pull/3970) | serve: add --vision-max-pixels to scale oversized images before encoding | 开放中/与main有冲突 | 视觉编码器(开--vision才用) | 正文摘要评估 | [需rebase、与main冲突] Fixes 2190. Replaces closed 2203 (same design, fresh implementation on current main). What this changes - New opt-in --vision-max-pixels N (config: "vision-max-pixels" in a model entry or engine; 0 = off, default; or 1024 to…（注：Mistral 5 默认不带视觉运行，只有开启 --vision dynamic 看图时才走这条路径。） |
@@ -250,7 +249,7 @@
 | [#4530](https://github.com/jesdga95/basalt/pull/4530) | mistral5: retry the vision encoder's expert-tier lend in bounded rounds | 开放中/与main可干净合 | 视觉编码器(开--vision才用) | 正文摘要评估 | In Session::encodeimage() (src/models/mistral5/sessionprompt.cpp), when VRAM is below room + freefloor (or an external VRAM loan is active), the partial-lend path calls tier->lend(room) / tier->lendbytes(room) only once and…（注：Mistral 5 默认不带视觉运行，只有开启 --vision dynamic 看图时才走这条路径。） |
 
 
-### 3. Mistral 5 / 通用内核候选池（本次未纳入分支的剩余候选：已附状态、冲突标签、正文摘要，以后想挖新优化先翻这里）（11 个）
+### 3. Mistral 5 / 通用内核候选池（本次未纳入分支的剩余候选：已附状态、冲突标签、正文摘要，以后想挖新优化先翻这里）（12 个）
 
 | PR | 标题 | 调研时状态（API核验） | 细分 / 适用对象 | 研究深度 | 结论 / 理由 / 原文摘要 |
 | --- | --- | --- | --- | --- | --- |
@@ -536,10 +535,11 @@
 | [#4573](https://github.com/jesdga95/basalt/pull/4573) | qwen4exp: avoid gathering the last prompt chunk's PLE rows twice | 开放中/与main可干净合 | qwen4exp / Flash-Next | 正文摘要评估 | Qwen4 now starts a PLE row gather only while the prompt chunk still needs its rows. The early upload consumes the read-ahead future. On the last chunk it leaves that… |
 
 
-### 8. 社区跑分提交、文档测试、聊天格式/LoRA/服务器调度工具等非提速类（37 个）
+### 8. 社区跑分提交、文档测试、聊天格式/LoRA/服务器调度工具等非提速类（38 个）
 
 | PR | 标题 | 调研时状态（API核验） | 细分 / 适用对象 | 研究深度 | 结论 / 理由 / 原文摘要 |
 | --- | --- | --- | --- | --- | --- |
+| [#3658](https://github.com/jesdga95/basalt/pull/3658) | kernels: pin the q8_1 activation divisions with __fdiv_rn | 开放中 | 数值精度舍入钉住(非提速) | 精读代码/评论 | 把 nativequantizq8_1 的 xi/d 与 amax/127 除法固定为精确 __fdiv_rn（关闭 fastmath 近似除法以保证数值可复现性）：属精度一致性修复，不提速甚至略增计算指令；注意 #4487 评论区提过该测试在 main 上也因此有舍入相关讨论。研究深度：正文核对。 |
 | [#2692](https://github.com/jesdga95/basalt/pull/2692) | program: score quality gates in batch slots | 开放中/与main可干净合 | 质量评分工具(非推理) | 精读代码/评论 | ppl=K 并发批槽质量评分工具（用来跑测试，不是加速推理）。 |
 | [#2774](https://github.com/jesdga95/basalt/pull/2774) | serve: Prometheus metrics for every console figure | 开放中/与main可干净合 | 功能/协议/解析/界面/LoRA | 正文摘要评估 | 属功能、兼容性、采样参数或语法解析类，不直接提速。Before: GET /metrics exposed the engine's core figures — requests, tokens, latency histograms, draft acceptance, expert lookups,… |
 | [#2844](https://github.com/jesdga95/basalt/pull/2844) | bench(qwen4-35b-a3b): add polygizer RTX 5090 Windows run | 开放中/与main可干净合 | 社区实测跑分提交 | 正文摘要评估 | 社区 benchmark 提交 PR（不是引擎代码改动，合不合不影响推理速度）：显卡 RTX 5090。 |
