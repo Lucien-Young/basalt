@@ -3,7 +3,7 @@
 > 欢迎来到你的 Basalt 优化实验仓库！当前打开的是 **`guide` 说明书分支**（源码与官方 `main` 一致，专门放说明和调研资料）。
 >
 > - 🚀 **[新手必读：完整导读与上手步骤（点我）](./START_HERE.md)** —— 分支关系图、网页操作、怎么下载/切换/编译/测速、GitHub 基础名词解释。
-> - 📚 **[PR 分级总目录（最值得实验 / 可能有用 / 已内置 / 不推荐 全部列清）](./OPT_16G/PR-CATALOG.md)** ｜ **[完整 PR 调研报告](./OPT_16G/PR-RESEARCH.md)**
+> - 📚 **[PR 分级总目录（含 324 个已研究 PR 全量逐条台账）](./OPT_16G/PR-CATALOG.md)** ｜ **[离线档案 JSON（含全部正文）](./OPT_16G/pr_research_index.json)** ｜ **[完整 PR 调研报告](./OPT_16G/PR-RESEARCH.md)**
 > - 🧪 **分支直达说明**：**主力起步** [`opt/2`](https://github.com/Lucien-Young/basalt/blob/opt/2-main-4203-avx512/OPT_16G/README.md) ｜ **双总线冲刺** [`opt/3`](https://github.com/Lucien-Young/basalt/blob/opt/3-main-4203-dualbus/OPT_16G/README.md) ｜ **全叠加实验** [`opt/7-all-in-one`](https://github.com/Lucien-Young/basalt/blob/opt/7-all-in-one/OPT_16G/README.md)（其余分支见 START_HERE）
 > - 📊 **[测速参考值与记录表](./OPT_16G/BENCHMARKS.md)** ｜ **[Issue #1 总索引与反馈区](https://github.com/Lucien-Young/basalt/issues/1)**（编译报错或测速可贴这里）
 >
