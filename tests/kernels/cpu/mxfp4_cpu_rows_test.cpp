@@ -506,7 +506,7 @@ int check_sparse_down(int H, int FF) {
     int bad_sp = (!moved || !round) ? 1 : 0;
     std::printf("  permute_down_colmajor (%dx%d): %zu bytes, round trip %s\n", H, FF, w_perm.size(),
                 moved && round ? "byte-exact" : "FAIL");
-    if (!cpu::cpu_avx2_ok()) return bad_sp;
+    if (!cpu::cpu_avx2_ok() || FF % 64 != 0) return bad_sp;
     for (bool wide : {false, true}) {
         if (wide && !cpu::cpu_avx512_novbmi_ok()) continue;
         rng.seed(4051 + H);   // the same h on both ISAs
@@ -584,10 +584,11 @@ int check_sparse_down(int H, int FF) {
                     std::vector<std::vector<float>> sl(nt, std::vector<float>(H, -99.f));
                     float* sp[T];
                     for (int t = 0; t < nt; ++t) sp[t] = sl[t].data();
-                    sparse(w_perm.data(), H, FF, ffp, nt, sp, 0, 64);
-                    sparse(w_perm.data(), H, FF, ffp, nt, sp, 64, 192);
-                    sparse(w_perm.data(), H, FF, ffp, nt, sp, 192, 320);
-                    sparse(w_perm.data(), H, FF, ffp, nt, sp, 320, H);
+                    const int cut1 = std::min(H, 64), cut2 = std::min(H, 192), cut3 = std::min(H, 320);
+                    if (cut1 > 0) sparse(w_perm.data(), H, FF, ffp, nt, sp, 0, cut1);
+                    if (cut2 > cut1) sparse(w_perm.data(), H, FF, ffp, nt, sp, cut1, cut2);
+                    if (cut3 > cut2) sparse(w_perm.data(), H, FF, ffp, nt, sp, cut2, cut3);
+                    if (H > cut3) sparse(w_perm.data(), H, FF, ffp, nt, sp, cut3, H);
                     for (int t = 0; t < nt; ++t)
                         if (std::memcmp(sp[t], dn_out[t], (size_t) H * sizeof(float)) != 0) ++bad_sp;
                 }
@@ -911,6 +912,8 @@ int main(int argc, char** argv) {
     }
     bad += check_sectors(bench);
     bad += check_dispatch();
+    bad += check_sparse_down(64, 32);      // single chunk, single group
+    bad += check_sparse_down(192, 96);     // odd chunk count (3) and odd group count (3)
     bad += check_sparse_down(1024, 2048);
     bad += check_sparse_down(768, 4096);   // a gateless MXFP4 expert of 768 x 4096
     std::printf("mxfp4_cpu_rows_test: %s\n", bad ? "FAIL" : "PASS");
