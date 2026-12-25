@@ -20,19 +20,25 @@ guide（当前分支：中文说明书 + PR 调研资料，源码没动）
             ├─ opt/3-main-4203-dualbus =  opt/2 + 〔#4487 双总线：GPU和CPU同时读内存专家〕
             ├─ opt/4-longctx-kvhost    =  opt/2 + 〔#3780 KV行放内存省显存〕
             ├─ opt/5-routed-prefill    =  opt/2 + 〔#4028 短提示词只搬热专家上显卡〕
-            └─ opt/6-heat3676-on-b2    =  opt/2 + 〔#3676 你原来在用的平滑热度策略〕
+            ├─ opt/6-heat3676-on-b2    =  opt/2 + 〔#3676 你原来在用的平滑热度策略〕
+            └─ （以上 7 个 PR 全加在一起 = 分支 `opt/7-all-in-one`，全叠加实验版）
 ```
 
 **最重要的理解：**
 - `opt/3` 到 `opt/6` **不是按顺序一个叠一个**，它们是从 `opt/2` 分出去的 **4 条平行岔路**，每个只多一样东西，方便你单独测出“到底是谁带来了提速”。
 - 每个分支里的 PR 都是公开推理引擎社区的改进提案（Pull Request）：有的已被官方收进 `main`，有的还没被官方点头合并（比如 #4203、#4487），我帮你提前合并好了。
 
-## 2. 第一次上手只测这 3 个就够
+## 2. 第一次上手怎么选分支
+
+想看**所有 PR 的分级清单（最值得实验、可能有用的场景特化 PR、官方已内置、不推荐黑名单）**，先读 **[PR 分级总目录 `OPT_16G/PR-CATALOG.md`](./OPT_16G/PR-CATALOG.md)**。
+
+下面给不想看长清单时的省事选法（只先测 3 个 + 可选全叠加版）：
 
 | 顺序 | 分支名 | 它是干什么的 | 点这里直接打开它的调优说明 |
 | --- | --- | --- | --- |
 | 第 1 个 | `opt/2-main-4203-avx512` | **最像你现在用的魔改版**，但升级到了最新代码线，带了最新 #4203 + AVX-512 CPU 加速 + 省显存，并且自带长 prompt 防崩溃修复 #4180 | [打开它的 README](https://github.com/Lucien-Young/basalt/blob/opt/2-main-4203-avx512/OPT_16G/README.md) |
 | 第 2 个 | `opt/3-main-4203-dualbus` | 在上面基础上多了“GPU 通过 PCIe 一起从内存读专家算”，专门冲更高对话速度 | [打开它的 README](https://github.com/Lucien-Young/basalt/blob/opt/3-main-4203-dualbus/OPT_16G/README.md) |
+| 全加实验 | `opt/7-all-in-one` | 把上面全部 7 个核心 PR 一次全合进一个分支（看“全加”到底赢不赢） | [打开它的 README](https://github.com/Lucien-Young/basalt/blob/opt/7-all-in-one/OPT_16G/README.md) |
 | 对照用 | `main` | 官方最新纯净版（里面已经有 #4112、#4180、#4407 等官方合并改进） | [打开 `main`](https://github.com/Lucien-Young/basalt/tree/main) |
 
 剩下 3 个按需再看：
