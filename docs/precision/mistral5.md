@@ -42,10 +42,12 @@ Nothing is rounded twice: every MXFP8 tensor comes from the BF16 checkpoint in o
 - **Prompt:** the MXFP8 projections are W8A8 products on the FP8 block-scaled tensor cores (activations rounded to E4M3 per 32
   values); the experts run grouped by expert on the int8 tensor cores against their MXFP4 bytes in place. The fused
   squared-ReLU MXFP8 epilogue uses `tanh.approx.f32` (matching the SwiGLU softcap epilogue, within 1 E4M3 ulp of FP32
-  `tanhf` followed by `quantize_tokens`). A read of 32 rows or fewer runs as decode windows. Prompt chunks of 64 rows
-  or more scan the DeltaProduct state in BF16 on the tensor cores, 16 rows at a time (about 3e-3 relative state error
-  against FP64), reusing idle workspace scratch with zero extra VRAM; smaller chunks and runs without scratch fall back
-  to the FP32 scalar scan (within 1e-6 of FP64).
+  `tanhf` followed by `quantize_tokens`). In a routed read ([the model page](../models/mistral5.md#prompt-and-decode))
+  the experts the CPU computes read q8_1 activations from the FP32 latent rows as in decode, so their pairs round as
+  decoded rows do; which reads are routed ones depends on measured times, as the split of the experts does. A read of
+  32 rows or fewer runs as decode windows. Prompt chunks of 64 rows or more scan the DeltaProduct state in BF16 on the
+  tensor cores, 16 rows at a time (about 3e-3 relative state error against FP64), reusing idle workspace scratch with
+  zero extra VRAM; smaller chunks and runs without scratch fall back to the FP32 scalar scan (within 1e-6 of FP64).
 - **Indexer:** the scores that choose each row's best 2,048 keys use the FP8 indexer keys the release specifies; the attention
   itself reads the FP8 key and value rows. Above 262,144 visible keys, eligible groups of 128 prompt
   queries estimate a cutoff per row from a sample. Above 524,288 keys a single 32-query panel also qualifies.
