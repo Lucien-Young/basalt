@@ -1,4 +1,4 @@
-﻿# Benchmark helper for branch opt/2-main-4203-avx512 (Windows PowerShell)
+﻿# Benchmark helper for branch opt/7-all-in-one (Windows PowerShell)
 # 用法：
 #   .\OPT_16G\run-bench.ps1 -Mode std       # 只跑 59,375 上下文标准可比测试
 #   .\OPT_16G\run-bench.ps1 -Mode ctx400k   # 只跑 409,600 上下文测试
@@ -11,7 +11,8 @@ param(
     [ValidateSet("std", "ctx400k", "deep", "all")]
     [string]$Mode = "all",
     [int]$PoolWorkers = 0,
-    [int]$VramReserveMib = 512
+    [int]$VramReserveMib = 512,
+    [string]$KV_RESIDENT = "host"
 )
 
 Set-StrictMode -Version Latest
@@ -19,12 +20,12 @@ $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
 $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
-$outDir = ".\bench-results\opt2_$stamp"
+$outDir = ".\bench-results\opt7_$stamp"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
 $extra = @()
 if ($PoolWorkers -gt 0) { $extra += @("--pool-workers", "$PoolWorkers") }
-
+if ($KV_RESIDENT -eq "host") {{ $extra += @("--kv-resident", "host") }}
 
 function Invoke-BenchRun {
     param([string]$Tag, [string[]]$RunArgs)

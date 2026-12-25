@@ -1,16 +1,16 @@
-# 推荐主力稳定版（最新 main + 最新 #4203 + #3896 + #4329）
+# 全叠加实验版（7 个核心优化 PR 全部合进一个分支）
 
-> 分支名：`opt/2-main-4203-avx512`
-> 仓库： https://github.com/Lucien-Young/basalt/tree/opt/2-main-4203-avx512
+> 分支名：`opt/7-all-in-one`
+> 仓库： https://github.com/Lucien-Young/basalt/tree/opt/7-all-in-one
 > 适用硬件：RTX 5070 Ti 16GB（Blackwell sm_120）+ Ryzen 7 9700X（Zen 5 AVX-512）+ 96GB DDR5 双通道内存，目标上下文 400K（409,600）。
 
 ## 一句话定位
 
-推荐作为你日常主力起步的分支。它相当于把你现在的 `0.11.0 + #4203` 思路，升级到“最新 main 基底 + 最新版 #4203 + AVX-512 内核加速 + arena 显存回收”，并且自动获得 0.11.0 缺失的 #4112（借显存补 drafter 专家）、#4180（长 prompt Xid 31 崩溃修复）和 #4407（稀疏 W_down 重排）。
+**这是你要的“全部加上”版本**：把第一类最值得实验的 7 个 PR（#3896、#4329、#4203、#4487、#3780、#4028、#3676）全部合并到一个可编译分支里。你可以直接拿它和 `opt/2`（主力基准）或 `opt/3`（双总线）对比，实测“全加”在你的 5070 Ti 上是更强还是互相拖后腿。
 
 ## 本分支组成
 
-基于 `origin/main`（`d7f166a2`）依次合并 **#3896**、**#4329**（即 `opt/1` 内容），再合并最新 **#4203**（head `225a3ddf`）。
+以 `opt/2-main-4203-avx512`（最新 main + #3896 + #4329 + 最新 #4203）为起点，依次把其余 4 个并行实验分支 `opt/3`（#4487）、`opt/4`（#3780）、`opt/5`（#4028）、`opt/6`（#3676）合并进来，最终包含全部 7 个 PR。
 
 相对上游最新 `main`（`d7f166a2`）额外包含的 PR：
 
@@ -19,17 +19,23 @@
 | [#3896](https://github.com/jesdga95/basalt/pull/3896) | kernels/mxfp4: eliminate AVX-512 STLF/sign-mask stalls and zero-spill sparse_down | `5131b27953bf` |
 | [#4329](https://github.com/jesdga95/basalt/pull/4329) | mistral5: pack dense weights into one 256B-aligned arena | `88b6d5ab2166` |
 | [#4203](https://github.com/jesdga95/basalt/pull/4203) | mistral5: single-GPU decode and prefill speedups (elastic weighted tiering, mixed-home sparse W_down, TC WY scan, vectorized streams/conv, coalesced relu2) | `225a3ddf0951` |
+| [#4487](https://github.com/jesdga95/basalt/pull/4487) | mistral5: let the card compute part of a layer's experts in RAM | `d5759c30e96f` |
+| [#3780](https://github.com/jesdga95/basalt/pull/3780) | mistral5: add hybrid --kv-resident host with incremental prompt KV staging | `c1de1c4870ec` |
+| [#4028](https://github.com/jesdga95/basalt/pull/4028) | mistral5: a short read copies in its busiest experts, the CPU pool computes the others | `6a91dfb60768` |
+| [#3676](https://github.com/jesdga95/basalt/pull/3676) | core, mistral5: opt-in smooth exponential-decay expert heat and hysteresis | `71c072363f13` |
 
 同时自动包含最新 `main` 相对官方 `v0.11.0` 的新增红利：**#4112**（持续 decode 借显存补 drafter 专家）、**#4180**（修复长 prompt 随机 Xid 31 GPU 页错误，0.11.0 有该 bug）、**#4407**（稀疏 W_down 列主序重排等）、**#4314**（多列表格查找草稿）以及 Windows 单卡 pin 预算优化（#3646 等）。
 
-### 合并与冲突处理记录
-1. **#3896、#4329 合并**：零冲突（同 `opt/1`）。
-2. **#4203 合并**：正式源码 **0 冲突**；唯一冲突文件是测试文件 `tests/kernels/cpu/mxfp4_cpu_rows_test.cpp`（1 个冲突块，位于 `check_sparse_down` 测试段）：
-   - **HEAD（#3896）**：测试 `nt ∈ {1,2,3,4,7}` 的切 64 行分段（`0,64,192,320,H` 切点）结果与整行一致，测试覆盖更广；
-   - **#4203 侧**：只测 `nt == 3`，但用 `std::min(H, 64)` / `std::min(H, 320)` 做了小 `H` 边界保护。
-   - **我们的解冲突方式**：取两边并集——保留 #3896 的 `nt ∈ {1,2,3,4,7}` 与 `T` 大小指针数组，同时采用钳制切点 `cut1=min(H,64), cut2=min(H,192), cut3=min(H,320)` 并判断 `cutX > cutPrev` 后按顺序无重叠切片，完整覆盖 `[0, H)`。既覆盖多 token 宽度，又对小行数切片完全安全。
-   - 解完后运行 `python tools/flags/gen.py --check`、`tools/check_file_lines.py` 全部通过。
-3. **最新 #4203 相对旧版的差异**：最新 #4203 已经 rebase 到 12-24 main（`3ee1e4fb`），弃用了与上游 #4407 重叠的私有 `colmajor_down_mxfp4` kernel（直接用上游重排），并把部分 `prompt.cpp` 函数拆到 `prompt_experts.cpp`。
+### 全合并的真实合并过程与冲突处理记录
+为尽量复用已验证过的合并结果，我们没有把 7 个裸 PR 从零乱揉，而是从 `opt/2` 出发依次合入 `opt/3`、`opt/4`、`opt/5`、`opt/6`（共同祖先都是 `opt/2`，所以 git 只需处理新增功能之间的交叉，不会重复触发 #4203 的文件拆分冲突）：
+
+1. **并入 `opt/3`（#4487 双总线）**：正式源码与测试 **0 冲突**（仅 `OPT_16G` 分支说明文档因分支名不同冲突，已跳过并在最后统一写入本分支专属文档）。
+2. **并入 `opt/4`（#3780 `--kv-resident host`）**：正式源码与测试 **0 冲突**。
+3. **并入 `opt/5`（#4028 短 prompt routed 读）**：只有 **2 个文件、各 1 块冲突**（其余像 `prompt.cpp` 的 `begin()`、`session_forward.cpp` 的 `cpu_merge` 等 #4487 与 #4028 不重叠的部分全部自动干净合并）：
+   - `src/models/mistral5/prompt.cpp` 析构函数 `~PromptPath()`：#3780 新增了 `kv_src_ready_`、`kv_copied_` 事件，#4028 新增了 `routed_close()` 调用和 `pass_ev_[0..1]`、`link_ev_[0..1]` 事件 → **保留 `routed_close()` 并把全部 10 个事件合并进同一个销毁列表**，外层的 `copy_`、`kv_copy_` 流销毁也原样保留。
+   - `tests/models/mistral5/memory_plan_test.cpp` 末尾：#3780 加了 host KV 内存规划断言块（用局部变量 `h_ask`），#4028 加了双卡场景 `want(None, "a second card")` 断言（用变量 `ask`）→ **两组独立测试全部保留**，先跑 `ask` 再跑独立的 `h_ask` 块，状态互不污染。
+4. **并入 `opt/6`（#3676 热度衰减）**：由于 #3676 早已被我们移植到 `expert_tier_fetch.cpp`，它与 #4487/#3780/#4028 触及的行**完全不重叠，正式源码自动干净合并（0 代码冲突）**。
+5. **合并后跨功能源码断言（全部通过）**：已用脚本逐项核实合并后的 `model.cpp` 中 `s.admit_ratio`、`s.admit_floor`（#3676）、`s.ram_mapped`（#4487）、`s.weight_home_copies`、`s.prefer_copy_on_cold_tie`（#4203）**全部同时在位**，没有旧 `admit_margin` 残留；`lookup.cpp` 没有重复出现搬去 `expert_tier_fetch.cpp` 的函数；`prompt.cpp` 没有重复出现 `PromptPath::experts`；全目录重复方法定义数为 **0**；`prompt.cpp` 行数 ≤ 1,000 行。
 
 ## 本 fork 分支导航
 
@@ -44,6 +50,7 @@
 | [`opt/4-longctx-kvhost`](https://github.com/Lucien-Young/basalt/tree/opt/4-longctx-kvhost) | 400K 长上下文省显存版（KV 行驻留内存） | `opt/2` 全部 + #3780 |
 | [`opt/5-routed-prefill`](https://github.com/Lucien-Young/basalt/tree/opt/5-routed-prefill) | 多轮短/中提示词 TTFT 加速版 | `opt/2` 全部 + #4028 |
 | [`opt/6-heat3676-on-b2`](https://github.com/Lucien-Young/basalt/tree/opt/6-heat3676-on-b2) | #3676 留存对照版（检验 #3676 是否该留） | `opt/2` 全部 + #3676 |
+| [`opt/7-all-in-one`](https://github.com/Lucien-Young/basalt/tree/opt/7-all-in-one) | **全叠加实验版**（7 个 PR 全部合进一个） | #3896、#4329、#4203、#4487、#3780、#4028、#3676 |
 
 每个分支根目录都有：
 - `basalt_config_16g.json`：可直接使用的配置文件（模型路径默认 `models/Mistral-5-Nano-Preview-MXFP4.basalt`，按需改文件名）。
@@ -51,6 +58,7 @@
 - `OPT_16G/start-5070ti.sh` / `start-5070ti.ps1`：Linux / Windows 一键启动脚本（变量集中在脚本顶部/param 块里，方便改）。
 - `OPT_16G/run-bench.sh` / `run-bench.ps1`：标准测速脚本（结果自动保存到 `./bench-results/`）。
 - `OPT_16G/BENCHMARKS.md`：同硬件社区参考数据 + 空白实测记录表。
+- `OPT_16G/PR-CATALOG.md`：**PR 分级总目录**（最值得实验 / 可能有用的场景特化 PR / 官方已内置 / 避坑黑名单 / 关键 Issue 全收录）
 - `OPT_16G/PR-RESEARCH.md`：完整 PR 调研报告（含哪些 PR 不推荐、为什么 #3676/#4203 叠加要小心、自编译 PGO 等优化）。
 
 
@@ -62,7 +70,7 @@
 
 ```bash
 # 1) 切到本分支
-git checkout opt/2-main-4203-avx512
+git checkout opt/7-all-in-one
 
 # 2) 快速 Release 构建：只编 mistral5 架构和 sm_120，关闭测试目标加快编译
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -81,7 +89,7 @@ cmake --build build -j 16
 在普通 PowerShell 里（官方 preset 使用 Visual Studio 生成器，不需要先开 Developer Prompt）：
 
 ```powershell
-git checkout opt/2-main-4203-avx512
+git checkout opt/7-all-in-one
 cmake --preset release -DBASALT_MODELS=mistral5 -DCMAKE_CUDA_ARCHITECTURES=120
 cmake --build --preset release
 ```
@@ -144,10 +152,35 @@ powershell -ExecutionPolicy Bypass -File .\OPT_16G\start-5070ti.ps1
 
 启动后浏览器打开 `http://127.0.0.1:8080`（或脚本里设定的 `--port`），也支持 OpenAI `/v1/chat/completions` 和 Anthropic `/v1/messages` 兼容接口（接入你自己的客户端）。
 
-### 本分支关注点与关键搭配
-- **必须保持自动放置（默认 auto）才能吃满红利**：#4203 的加权 `ext_` 副本槽放进空闲 prompt 工作区、以及 #4112 的临时借显存副本，都要求自动放置条件成立。所以脚本**故意不传 `--expert-cache 数字`、不传 `--resident-budget-gib`、不传 `--reproducible`**。
-- **Windows 用户重点看 pin 内存**：本基底带上了 main 的单卡 pin reserve 缩减（从 5% 降到 `2% + 512 MiB`），再加上脚本默认 `--checkpoint-pool-mib 1024`（省 3 GiB 固定内存），能大幅减少 Windows 下 RAM 专家层因 pin 预算不足退化成 pageable 的层数。
-- **想要默认对话温度 0.6~0.7 下更快**：这个分支已经有 #3896 加速 CPU 池；如果还想把 PCIe 也拉进来同时算，去对比 `opt/3`。
+### 全叠加效果预期：不是 7 个百分比直接相加！
+先建立合理预期：把 7 个 PR 全打开，**结果通常是“互补协同 + 收益稀释”混合**，可能出现三种情况：
+- **协同互补的部分**：
+  - `#4487`（GPU 直读 RAM 专家）和 `#3896`（CPU 算得更快）同时作用于同一层未命中专家：GPU 走 PCIe 带宽，CPU 走 DDR5 带宽，**两条带宽管道并行**，互不抢硬件资源（只会抢一点内存控制器总线带宽，但比串行强）。
+  - `#4028`（短 prompt 用小 staging、不驱逐卡上热副本）和 `#4203`（`ext_` 弹性副本留存）协同：短追问不怎么做大规模专家搬运，decode 热副本留存更稳。
+- **收益互相稀释的部分**：
+  - `#4203` 把显存命中率推高后（作者测提升 7 个百分点），剩下的未命中专家变少 → `#4487` 和 CPU 池可分的“剩余 miss”变小，所以 `#4487` 在全叠加里的**边际增幅通常会比单独加在小基线上小一些**（这是正常的物理规律，不是失效）。
+  - `#3676` 的迟滞提高了晋升门槛（`cand >= victim*1.25+1.0`），而我们为它选的 `oldest_slot` 热度分支侧重热度排序，与 #4203 的 `prefer_copy_on_cold_tie` 平局替换细节不完全同路——在全叠加里它可能帮倒忙，也可能配合。
+- **资源争用点（尤其在 Windows 上）**：
+  - `#3780`（`--kv-resident host`）会把 KV 行也放进**固定内存（host VMM）**。400k 上下文时大约多固定 **1.6 GiB** 系统内存。
+  - 前面刚说过：**#4028 要求所有不在卡上的专家全部 pinned 才会开启 routed 读取**（差 1 层没 pin 住就全局关掉），**#4487 未 pin 的层也吃不到 GPU 直读**。
+  - 所以在 **Windows 原生**下，如果 `#3780` 多占的 1.6 GiB 固定内存把某 1 层 RAM 专家挤出 pin 预算，会出现“**加了 #3780，结果连带把 #4028 全局关掉了**”的连锁反应！**在 Linux 原生下没有这个 DXGI pin 上限问题**，全叠加更容易全部生效。
+
+### 本分支超实用的“免重编译开关”：`KV_RESIDENT`
+#3780 是唯一一个不用重新编译就能开关的功能：
+- **7 个全开（默认）**：直接运行 `start-5070ti.sh`（或 `.ps1`）——默认带 `--kv-resident host`。
+- **关掉 #3780（其余 6 个照开）**：在 `opt/7` 上设 `KV_RESIDENT=0`（Linux：`KV_RESIDENT=0 ./OPT_16G/start-5070ti.sh`；Windows：`.\OPT_16G\start-5070ti.ps1 -KV_RESIDENT "0"`）。
+- 配置文件 `basalt_config_16g.json` 默认写了 `"kv-resident": "host"`，想关就把值改成 `0`（或删掉该行）。
+
+### 启动后怎么在日志里逐一确认 7 个功能都在工作？
+| PR | 启动或运行日志里看什么确认它生效了 |
+| --- | --- |
+| #3896（CPU AVX-512） | 编译时目标文件是 `mxfp4_avx512.cpp`（启动日志 CPU pool 带宽 GB/s 或窗口耗时对比基线） |
+| #4329（arena） | 启动加载权重耗时变短；dense 权重区占用少 ~290 MiB（用 `--gpu-plan` dry run 可看 weights 字节数对比） |
+| #4203（加权副本） | 启动专家槽位日志里 `ext_` 槽数明显增加；decode 行 `hit=` 命中率提升 |
+| #4487（双总线） | 启动 `experts:` 行末尾出现 `beside the card, which reads its part from RAM`；decode 时 `pcie=` 占比上升 |
+| #3780（KV 放内存） | `KV_RESIDENT=host` 时启动 KV pool 日志带 `host-VMM` 字样；且 `expert homes` 每层卡上专家数比 `KV_RESIDENT=0` 时多 |
+| #4028（短读路由） | **从第 2 次合适长度的读起**，日志打印 `prompt path: a routed read, ... experts a layer copied in, the pool computed ...`（首轮没打印是正常预热，不代表坏了） |
+| #3676（热度衰减） | 无独立日志行（参数在 `pack.hpp` 编译进去），通过晋升命中曲线体现 |
 
 ### 为什么脚本默认这样配（重要避坑清单）
 
@@ -172,21 +205,19 @@ powershell -ExecutionPolicy Bypass -File .\OPT_16G\start-5070ti.ps1
 
 ```powershell
 # Windows：
-.\OPT_16G
-un-bench.ps1 -Mode std
-.\OPT_16G
-un-bench.ps1 -Mode ctx400k
+.\OPT_16Gun-bench.ps1 -Mode std
+.\OPT_16Gun-bench.ps1 -Mode ctx400k
 ```
 
 把测到的数字填进本分支的 [`OPT_16G/BENCHMARKS.md`](BENCHMARKS.md)（里面已附同硬件 5070 Ti+9700X 的官方社区参考值）。完整的各 PR 取舍分析、不推荐 PR 黑名单、BIOS/核显/EXPO/Windows pin 调优见 [`OPT_16G/PR-RESEARCH.md`](PR-RESEARCH.md)。
 
 ## 下一步对比建议
 
-把它作为基准对照（Baseline B），分别和 `opt/3`（双总线）、`opt/5`（短 prompt routed 读）、`opt/6`（#3676）对比。
+- 把它和 `opt/2-main-4203-avx512`（没有双总线/#3780/#4028/#3676 的主力基准）以及 `opt/3-main-4203-dualbus`（只有双总线）对比 `conv`、`prose` 和 `struct`。
+- 在 `opt/7` 上再分别用 `KV_RESIDENT=0` 跑一轮，看 #3780 在全叠加里是加分还是减分。
+- 测完欢迎把数据填进 `BENCHMARKS.md`，或贴到 [Issue #1](https://github.com/Lucien-Young/basalt/issues/1)。需要“除了某 2 个 PR 以外全加”的其它子集组合，告诉 AI 助手编号即可生成新分支。
 
 ---
-
-附注：本分支 `tools/check_file_lines.py` 的 `SOURCE` 后缀表仅新增登记了 `.ps1`（与 `.sh` 一样受 1,000 行上限检查），让自带 PowerShell 脚本能通过仓库文件分类检查。
 
 ## 验证范围诚实说明
 

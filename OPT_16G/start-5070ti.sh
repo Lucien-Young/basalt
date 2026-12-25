@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Mistral 5 Nano on RTX 5070 Ti 16GB + 96GB RAM + Ryzen 7 9700X (Zen 5)
-# Branch: opt/2-main-4203-avx512
+# Branch: opt/7-all-in-one
 # 用法：
 #   chmod +x OPT_16G/start-5070ti.sh
 #   ./OPT_16G/start-5070ti.sh [模型文件路径]
@@ -35,6 +35,9 @@ CHECKPOINT_POOL_MIB="${CHECKPOINT_POOL_MIB:-1024}"
 POOL_WORKERS="${POOL_WORKERS:-}"
 PORT="${PORT:-8080}"
 
+# [仅 opt/4] --kv-resident host：稀疏注意力 K/V 行放内存，卡上只留 indexer，按需流式读 top-2048 keys。
+# 支持 "host"（开启）或 "0"（关闭，等同于 opt/2 的 KV 行为）。
+KV_RESIDENT="${KV_RESIDENT:-host}"
 
 # 故意【不设置】的参数及原因：
 #   --expert-cache <数字> : 写死正整数会关闭 automatic_copies（连带关闭 #4112 临时借显存等自动机制），保持默认 auto。
@@ -62,12 +65,15 @@ fi
 #   ARGS+=(--late-edit-checkpoint)   # 长文档尾部附近小改动多存一个 checkpoint 复用（需 --prompt-cache>=4 等条件）
 #   ARGS+=(--vision dynamic)         # 需要看图时打开（会在内存固定约 3.1 GiB 编码器权重，Windows pin 紧时慎开）
 
+if [ "${KV_RESIDENT:-0}" = "host" ]; then
+  ARGS+=(--kv-resident host)
+fi
 
 if [ ! -x "$BIN" ]; then
   echo "找不到可执行文件 $BIN，请先编译（参考 OPT_16G/README.md），并可运行 $BIN doctor 自检依赖。" >&2
   exit 1
 fi
 
-echo "=== Starting $MODEL on branch opt/2-main-4203-avx512 ==="
+echo "=== Starting $MODEL on branch opt/7-all-in-one ==="
 echo "=== 启动后请检查日志：expert homes 的 file 必须为 0；以及是否有 layers not pinned 警告 ==="
 exec "$BIN" serve "${ARGS[@]}"

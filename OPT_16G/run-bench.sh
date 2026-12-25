@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Benchmark helper for branch opt/2-main-4203-avx512 (Mistral 5 Nano, RTX 5070 Ti 16GB)
+# Benchmark helper for branch opt/7-all-in-one (Mistral 5 Nano, RTX 5070 Ti 16GB)
 # 用法：
 #   ./OPT_16G/run-bench.sh             # 标准可比测试(59k ctx) + 400K 上下文测试
 #   ./OPT_16G/run-bench.sh std         # 只跑 59,375 上下文标准测试（可直接和社区 d1b3cd07 对比）
@@ -12,13 +12,14 @@ MODEL="${MODEL:-./models/Mistral-5-Nano-Preview-MXFP4.basalt}"
 BENCH="${BENCH:-./bin/basalt-bench}"
 MODE="${1:-all}"
 STAMP="$(date +%Y%m%d_%H%M%S)"
-OUTDIR="./bench-results/opt2_${STAMP}"
+OUTDIR="./bench-results/opt7_${STAMP}"
 mkdir -p "$OUTDIR"
 
 POOL_WORKERS="${POOL_WORKERS:-}"
 EXTRA=()
 if [ -n "$POOL_WORKERS" ]; then EXTRA+=(--pool-workers "$POOL_WORKERS"); fi
-
+KV_RESIDENT="${KV_RESIDENT:-host}"
+if [ "$KV_RESIDENT" = "host" ]; then EXTRA+=(--kv-resident host); fi
 
 run_one() {
   local tag="$1"; shift

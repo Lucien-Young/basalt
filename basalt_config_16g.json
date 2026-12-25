@@ -11,7 +11,8 @@
     "max-running": 1,
     "vram-reserve-mib": 512,
     "ram-reserve-mib": 8192,
-    "checkpoint-pool-mib": 1024
+    "checkpoint-pool-mib": 1024,
+    "kv-resident": "host"
   },
   "models": [
     {

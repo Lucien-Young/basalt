@@ -1,5 +1,5 @@
 ﻿# Mistral 5 Nano on RTX 5070 Ti 16GB + 96GB RAM + Ryzen 7 9700X
-# Branch: opt/2-main-4203-avx512 (Windows PowerShell 5.1+ / PowerShell 7+)
+# Branch: opt/7-all-in-one (Windows PowerShell 5.1+ / PowerShell 7+)
 # 用法（在仓库根目录运行）：
 #   powershell -ExecutionPolicy Bypass -File .\OPT_16G\start-5070ti.ps1
 #   .\OPT_16G\start-5070ti.ps1 -Model "你的模型路径.basalt" -PoolWorkers 10
@@ -16,7 +16,8 @@ param(
     [int]$RamReserveMib = 8192,
     [int]$CheckpointPoolMib = 1024,
     [int]$PoolWorkers = 0,
-    [int]$Port = 8080
+    [int]$Port = 8080,
+    [string]$KV_RESIDENT = "host"
 )
 
 Set-StrictMode -Version Latest
@@ -40,6 +41,9 @@ if ($PoolWorkers -gt 0) {
     $engineArgs += @("--pool-workers", "$PoolWorkers")
 }
 
+if ($KV_RESIDENT -eq "host") {
+    $engineArgs += @("--kv-resident", "host")
+}
 # 可选进阶开关（默认关闭，需要时取消注释）：
 # $engineArgs += @("--late-edit-checkpoint")
 # $engineArgs += @("--vision", "dynamic")
@@ -50,7 +54,7 @@ if (-not (Test-Path $Bin)) {
     exit 1
 }
 
-Write-Host "=== Starting $Model on branch opt/2-main-4203-avx512 ===" -ForegroundColor Cyan
+Write-Host "=== Starting $Model on branch opt/7-all-in-one ===" -ForegroundColor Cyan
 Write-Host "=== 启动后请检查日志：expert homes 的 file 必须为 0；以及是否有 layers not pinned 警告 ===" -ForegroundColor Yellow
 & $Bin serve @engineArgs
 exit $LASTEXITCODE
