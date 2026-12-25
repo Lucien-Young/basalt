@@ -667,6 +667,7 @@ bool Mistral5Model::open_tier(const model::LoadRequest& req, const Sizing& sizin
     }
     s.lend_segment = 128ull << 20;   // a long prompt borrows part of the copies (PromptPath::begin)
     s.sparse_down = true;
+    s.ram_mapped = req.gpus.cards.size() <= 1 && !req.diag_tier_frozen;   // decode windows read experts from RAM (experts.hpp)
     // The final layer is the drafter. Its weights keep the pack layout.
     if (slots_ == 1 && mtp_ && req.gpus.cards.size() <= 1 && g.n_moe == 28 && layers == g.n_moe + 1 &&
         g.n_expert == 512 && g.n_used == 10 && (req.expert_cache <= 0 || req.diag_tier_frozen))
@@ -740,7 +741,8 @@ model::Result Mistral5Model::attach(const model::LoadRequest& req, std::vector<s
     if (tp2_) return attach_tp2(sessions);
     std::string err;
     const bool decode_copies = automatic_copies(req) && !req.reproducible;
-    if (!tier_->attach(err) || !(experts_ = TierExperts::make(*this, *tier_, tier_rows_, decode_copies, err)))
+    if (!tier_->attach(err) ||
+        !(experts_ = TierExperts::make(*this, *tier_, tier_rows_, decode_copies, req.reproducible, err)))
         return {model::Status::Error, "mistral5: " + err};
     if (!pack_paired_downs(0, err)) return {model::Status::Error, "mistral5: " + err};
     // With homes on the card the base homes cannot be lent; elastic ext_ copy slots beside them shrink on demand
