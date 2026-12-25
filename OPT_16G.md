@@ -3,7 +3,7 @@
 这是把 7 个核心优化 PR 全部合在一起的实验分支。
 
 - **分支专属说明与“全叠加”利弊分析**：[`OPT_16G/README.md`](OPT_16G/README.md)
-- **PR 分级总目录（最值得实验 / 可能有用 / 已内置 / 不推荐 全收录）**：[`OPT_16G/PR-CATALOG.md`](OPT_16G/PR-CATALOG.md)
+- **PR 分级总目录（含 324 个已研究 PR 全量逐条台账）**：[`OPT_16G/PR-CATALOG.md`](OPT_16G/PR-CATALOG.md)
 - 完整调研报告：[`OPT_16G/PR-RESEARCH.md`](OPT_16G/PR-RESEARCH.md)
 - 启动脚本：[`OPT_16G/start-5070ti.sh`](OPT_16G/start-5070ti.sh)、[`OPT_16G/start-5070ti.ps1`](OPT_16G/start-5070ti.ps1)
 - 测速脚本：[`OPT_16G/run-bench.sh`](OPT_16G/run-bench.sh)、[`OPT_16G/run-bench.ps1`](OPT_16G/run-bench.ps1)
