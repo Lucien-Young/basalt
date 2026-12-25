@@ -91,8 +91,10 @@ If the startup log shows expert homes on the main card and long prompts fall bac
 `--expert-cache` can leave room for prompt staging. This can move more experts to the file tier and slow decode.
 
 - **Decode:** the card computes its resident experts from a table of their weights. Rows routed to the CPU pool go
-  through mapped memory while the card computes its own. When there is room for copies, experts a conversation keeps
-  routing to can replace cached copies of experts it stopped using.
+  through mapped memory while the card computes its own. When a layer of a window misses two or more experts and no
+  second card holds any, the card also reads part of them from pinned RAM over PCIe and computes those beside the
+  pool. The part starts at half, grows while the pool finishes last and shrinks while the card does. When there is room
+  for copies, experts a conversation keeps routing to can replace cached copies of experts it stopped using.
   For sustained drafting on one discrete GPU with a single slot and automatic placement, spare VRAM can
   temporarily hold the drafter's remaining RAM experts, then those of up to four early routed layers.
   Each layer switches over after its copies finish. Prompt staging, KV pressure and sleep return the space.
