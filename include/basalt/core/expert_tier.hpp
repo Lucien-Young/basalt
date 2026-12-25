@@ -165,6 +165,8 @@ struct ExpertTierSpec {
     bool sparse_down = false;
     /// Target layers whose MXFP4 down planes may be packed in place when RAM and the main card each own experts.
     int mxfp4_sector_layers = 0;
+    /// The model's kernels read experts from the RAM tier themselves (ExpertTier::pinned_device): it is registered mapped.
+    bool ram_mapped = false;
     /// Distribute elastic ext_ copy slots by layer_weights when homes_.main > 0 (single-card automatic sizing only).
     bool weight_home_copies = false;
     /// Prefer evicting a cold (zero-lookup) elastic copy slot over a base home slot on equal capacity to avoid 2-way D2H swaps.
@@ -410,6 +412,8 @@ public:
     const uint8_t* host_blob(int layer, int e) const;
     /// The RAM bytes of (layer, e) only when the tier has confirmed CUDA pinning for that layer, else null.
     const uint8_t* pinned_blob(int layer, int e) const;
+    /// Where the main card's kernels read those bytes (ExpertTierSpec::ram_mapped), or null when they cannot.
+    const uint8_t* pinned_device(int layer, int e) const;
     /// The first second card (null without any): for "is there a second card" questions; per-layer work takes peer_for.
     core::PeerExperts* peer() const { return peers_.empty() ? nullptr : peers_[0].get(); }
     /// The second card that holds `layer`'s second-card homes (each card owns a block of layers), or null.
@@ -506,6 +510,8 @@ public:
     int64_t peer_lookups() const { return peer_hits_; }
     /// Of the CPU's, those read from the file.
     int64_t file_lookups() const { return file_hits_; }
+    /// Of the lookups counted as the CPU's, `n` were experts the main card read from RAM itself (pinned_device): bus copies.
+    void read_by_card(int64_t n) { cpu_ -= n, fetched_ += n; }
     /// True when every expert of every layer in this tier currently resides on the main card.
     bool all_on_main() const;
     /// The experts only the file holds.
@@ -789,6 +795,7 @@ private:
     std::vector<core::RamAllocation> ram_allocations_;
     std::vector<core::RamPin> ram_pins_;    ///< [layer] what each span's pin got
     std::vector<uint8_t*> ram_;             ///< [layer] cover_ + 1 pinned expert slots (or exact compact bytes when ram_compact_[layer])
+    std::vector<const uint8_t*> ram_device_;///< [layer] ram_ as the main card addresses it, null where it cannot; empty without ram_mapped
     std::vector<uint8_t> ram_compact_;      ///< [layer] 1 when v8 compact packing is active for this layer (homes_.file == 0)
     std::vector<uint64_t> ram_compact_span_;///< [layer] exact byte span of compact-packed RAM experts in this layer
     std::vector<uint64_t> ram_compact_off_; ///< [layer * n_expert + e] byte offset in ram_[layer] when ram_compact_[layer]

@@ -237,7 +237,7 @@ bool ExpertTier::load_ram(core::LoadPlan& plan, std::string& err) {
                 auto& pin = ram_pins_[(size_t) l];
                 if (pin.registered_bytes || !pin.refused.empty()) return;
                 if (cudaSetDevice(main_device) == cudaSuccess)
-                    pin = core::pin_ram(ram_allocations_[(size_t) l], {}, false);
+                    pin = core::pin_ram(ram_allocations_[(size_t) l], {}, s_.ram_mapped);
                 else
                     (void) cudaGetLastError();   // retry on the owning thread at land_ram
             });
@@ -591,14 +591,21 @@ bool ExpertTier::land_ram(std::string& err) {
         for (const auto& a : ram_allocations_)
             if (a.allocation_pinned()) host_pinned += a.capacity();
         if (ram_pins_.empty()) {
-            ram_pins_ = core::pin_ram_spans(ram_allocations_, /*mapped=*/false);
+            ram_pins_ = core::pin_ram_spans(ram_allocations_, s_.ram_mapped);
         } else {
             for (size_t i = 0; i < ram_pins_.size(); ++i)
                 if (!ram_pins_[i].registered_bytes && ram_pins_[i].refused.empty())
-                    ram_pins_[i] = core::pin_ram(ram_allocations_[i], {}, false);
+                    ram_pins_[i] = core::pin_ram(ram_allocations_[i], {}, s_.ram_mapped);
         }
         if (host_pinned)
             basalt::log::info(s_.area.c_str(), "RAM expert tier: %.2f GiB CUDA-pinned through host VMM", host_pinned / 1073741824.0);
+        ram_device_.assign(s_.ram_mapped ? ram_pins_.size() : 0, nullptr);
+        for (size_t l = 0; l < ram_device_.size(); ++l) {
+            void* at = ram_pins_[l].allocation_backed ? ram_[l] : nullptr;   // host VMM: one address on both sides
+            if (!at && ram_pins_[l].registered_bytes && cudaHostGetDevicePointer(&at, ram_[l], 0) != cudaSuccess)
+                at = nullptr, (void) cudaGetLastError();   // the layer's experts off the card stay with the CPU
+            ram_device_[l] = static_cast<const uint8_t*>(at);
+        }
         ++backing_epoch_;
         int unpinned = 0;
         for (const core::RamPin& p : ram_pins_) unpinned += p.registered_bytes == 0;

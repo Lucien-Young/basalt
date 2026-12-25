@@ -1,3 +1,16 @@
+> ## Opt9-DualBus 本地简单实测（非严格基准）
+>
+> 对 Opt7 / Opt8-core / Opt9 做了同一短任务连续三次测试，并筛选长会话日志：
+>
+> | 版本 | 短任务平均总耗时 | 长会话生成速度中位数 | 同一短任务最高生成速度 |
+> | --- | ---: | ---: | ---: |
+> | Opt7 | 933.0 ms | 168.1 tok/s | 226.1 tok/s |
+> | Opt8-core | 984.7 ms | 159.0–164.0 tok/s | 218.1 tok/s |
+> | Opt9 | **912.7 ms** | **168.2 tok/s** | **229.9 tok/s** |
+>
+> 本轮简单实测中 **Opt9 表现最好**。长会话与短任务为不同日志样本，仅作参考，不代表严格性能基准。
+> Opt7 源码见 `opt/7-all-in-one`，Opt8-core 源码见 `opt/2-main-4203-avx512`；本分支包含本地 Opt9 #4487 移植（`e8527af`）。
+>
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/basalt-lockup-dark.png"><img src="assets/basalt-lockup-light.png" alt="Basalt" width="480"></picture></p>
 
 Basalt is a local inference engine for large language models: **Qwen3.8-Flash-Next**, **DeepSeek-V4.1-Flash**, **Qwen3.8-27B**, **Qwen4-35B-A3B**, **Qwen3.6-35B-A3B** (opt-in), **Hy4-flash**, **Inkling 2 Mini**, **ERNIE-5.5-Flash**, **Gemma 4**, **GLM-5.3-Flash**, **Mistral 5 Nano** and **Muse Glimmer 1.5**. It runs
