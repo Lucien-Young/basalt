@@ -1,13 +1,31 @@
-> ## 📖 中文导读（Mistral 5 Nano / RTX 5070 Ti 16GB 调优实验）
->
-> 欢迎来到你的 Basalt 优化实验仓库！当前打开的是 **`guide` 说明书分支**（源码与官方 `main` 一致，专门放说明和调研资料）。
->
-> - 🚀 **[新手必读：完整导读与上手步骤（点我）](./START_HERE.md)** —— 分支关系图、网页操作、怎么下载/切换/编译/测速、GitHub 基础名词解释。
-> - 📚 **[PR 分级总目录（含 324 个已研究 PR 全量逐条台账）](./OPT_16G/PR-CATALOG.md)** ｜ **[离线档案 JSON（含全部正文）](./OPT_16G/pr_research_index.json)** ｜ **[完整 PR 调研报告](./OPT_16G/PR-RESEARCH.md)**
-> - 🧪 **分支直达说明**：**主力起步** [`opt/2`](https://github.com/Lucien-Young/basalt/blob/opt/2-main-4203-avx512/OPT_16G/README.md) ｜ **双总线冲刺** [`opt/3`](https://github.com/Lucien-Young/basalt/blob/opt/3-main-4203-dualbus/OPT_16G/README.md) ｜ **全叠加实验** [`opt/7-all-in-one`](https://github.com/Lucien-Young/basalt/blob/opt/7-all-in-one/OPT_16G/README.md)（其余分支见 START_HERE）
-> - 📊 **[测速参考值与记录表](./OPT_16G/BENCHMARKS.md)** ｜ **[Issue #1 总索引与反馈区](https://github.com/Lucien-Young/basalt/issues/1)**（编译报错或测速可贴这里）
->
-> 以下是 Basalt 官方原版英文 README：
+# Basalt — Mistral 5 Nano 16GB Blackwell Optimization Fork
+
+针对 **单卡 16GB NVIDIA Blackwell GPU（如 RTX 5070 Ti `sm_120`）+ 大容量系统内存（64–96GB DDR5）** 运行 **Mistral 5 Nano（95B-A7B MXFP4）** 的 [Basalt](https://github.com/jesdga95/basalt) 社区优化分支仓库。
+
+> 当前查看的是文档入口分支 **`guide`**；实际编译与部署请切换至推荐分支 **[`opt/10-main-dualbus-16g`](https://github.com/Lucien-Young/basalt/tree/opt/10-main-dualbus-16g)**。
+
+## 核心推荐分支：`opt/10-main-dualbus-16g`
+
+基于上游 `jesdga95/basalt` `main`（`16c67cbae`，2026-12-28），已原生包含上游合入的 `#4203`（弹性加权专家副本）、`#3896`（AVX-512 MXFP4 内核）、`#4329`（256B dense arena）、`#4028`（routed prefill）与 `#3780`（`--kv-resident host`），在此基础上精选集成 **5 项尚未合入上游的 16GB / 长上下文优化 PR**：
+
+| PR | 优化内容 | 适用收益 |
+| --- | --- | --- |
+| [#4487](https://github.com/jesdga95/basalt/pull/4487) | DualBus（`ram_mapped`）+ 并发同步修正 | GPU 经 PCIe 与 CPU 专家池并行计算内存专家，补充 16GB 显存未命中吞吐 |
+| [#5084](https://github.com/jesdga95/basalt/pull/5084) | `--kv-resident host` 16K 4 路组相联 VRAM KV 缓存 | 400K–1M 上下文将 KV 驻留内存时，在显存缓存热点 KV 行，降低 PCIe 延迟 |
+| [#5086](https://github.com/jesdga95/basalt/pull/5086) | `PromptPath::begin` 统一规划 host-KV staging | 修复 `--kv-resident host` 与自动专家放置共用时的长上下文 prefill 退化 |
+| [#5158](https://github.com/jesdga95/basalt/pull/5158) | 保留末轮 user/tool prompt-cache 检查点 | 修改或重试最后一条消息时复用前序长上下文缓存 |
+| [#5165](https://github.com/jesdga95/basalt/pull/5165) | `ExpertPool` 缓存行对齐与去原子争用 | 降低多线程 CPU 专家池同步开销与尾延迟 |
+
+## 快速开始
+
+- **完整构建、启动与调优文档**：[`START_HERE.md`](./START_HERE.md) ｜ [`opt/10-main-dualbus-16g` 详细说明](https://github.com/Lucien-Young/basalt/blob/opt/10-main-dualbus-16g/OPT_16G/README.md)
+- **拉取并切换至推荐分支**：
+  ```bash
+  git clone https://github.com/Lucien-Young/basalt.git
+  cd basalt
+  git switch opt/10-main-dualbus-16g
+  ```
+- **历史分支说明**：`opt/1`–`opt/9` 为早期基于旧版 `main` 的阶段性实验存档，其主要特性已被上游吸收或整合进 `opt/10-main-dualbus-16g`，新部署请直接使用 `opt/10-main-dualbus-16g`。
 
 ---
 
