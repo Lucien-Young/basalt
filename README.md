@@ -1,6 +1,8 @@
-# Basalt — Mistral 5 Nano 16GB Blackwell Optimization Fork
+# 16GB 显存本地运行大模型 Basalt 调优方案（Mistral 5 Nano 95B-A7B / RTX 5070 Ti / Blackwell `sm_120`）
 
-针对 **单卡 16GB NVIDIA Blackwell GPU（如 RTX 5070 Ti `sm_120`）+ 大容量系统内存（64–96GB DDR5）** 运行 **Mistral 5 Nano（95B-A7B MXFP4）** 的 [Basalt](https://github.com/jesdga95/basalt) 社区优化分支仓库。
+> **16GB VRAM Local LLM Optimization for Basalt** — 面向 **单卡 16GB NVIDIA Blackwell（RTX 5070 Ti / RTX 5080 / RTX 5060 Ti）+ 64–96GB DDR5 内存** 的 [Basalt](https://github.com/jesdga95/basalt) 开源推理优化方案，主力覆盖 **Mistral 5 Nano（95B-A7B MXFP4，400K–1M 上下文）** 及 8GB–32GB 显存各档位 STQ/NVFP4 量化选型与 Windows 11 硬件/BIOS/超频调优。
+
+**Keywords:** `16GB VRAM local LLM` · `16G显存本地大模型` · `Basalt调优` · `RTX 5070 Ti 16GB` · `RTX 5080 16GB` · `RTX 5060 Ti 16GB` · `Blackwell sm_120` · `Mistral 5 Nano 95B-A7B` · `NemoChonk-Nano-95B-A7B` · `Muse Glimmer 1.5 30B STQ` · `Qwen4-35B-A3B` · `96GB DDR5` · `DualBus ram_mapped` · `400K context` · `host-KV 4-way cache` · `Ryzen 7 9700X AVX-512` · `Windows 11`
 
 > 当前查看的是文档入口分支 **`guide`**；实际编译与部署请切换至推荐分支 **[`opt/10-main-dualbus-16g`](https://github.com/Lucien-Young/basalt/tree/opt/10-main-dualbus-16g)**。
 

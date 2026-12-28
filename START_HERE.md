@@ -1,4 +1,4 @@
-# 部署与构建指南（Mistral 5 Nano on 16GB Blackwell）
+# 16GB 显存本地运行大模型 Basalt 构建与部署指南（Mistral 5 Nano 95B-A7B / RTX 5070 Ti）
 
 本文档面向 **单卡 16GB NVIDIA Blackwell GPU（RTX 5070 Ti / RTX 5080 / RTX 5060 Ti，`sm_120`）+ 64–96GB DDR5 内存** 环境，提供基于 [`opt/10-main-dualbus-16g`](https://github.com/Lucien-Young/basalt/tree/opt/10-main-dualbus-16g) 分支的精简构建、运行与基准测试说明。
 
