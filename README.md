@@ -1,3 +1,13 @@
+# Basalt — `opt/10-main-dualbus-16g` (Mistral 5 Nano 16GB Blackwell Optimization)
+
+基于上游 `jesdga95/basalt` `main`（`16c67cbae`，2026-12-28）构建的 **单卡 16GB NVIDIA Blackwell + 大内存（64–96GB DDR5）** 专项优化分支，面向 **Mistral 5 Nano（95B-A7B MXFP4）** 单流解码与 400K–1M 长上下文推理场景。
+
+- **完整分支说明、编译与启动参数**：[`OPT_16G/README.md`](./OPT_16G/README.md)
+- **基准测试方法与参考口径**：[`OPT_16G/BENCHMARKS.md`](./OPT_16G/BENCHMARKS.md)
+- **默认 400K 配置文件**：[`basalt_config_16g.json`](./basalt_config_16g.json)
+
+---
+
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/basalt-lockup-dark.png"><img src="assets/basalt-lockup-light.png" alt="Basalt" width="480"></picture></p>
 
 Basalt is a local inference engine for large language models: **Qwen3.8-Flash-Next**, **DeepSeek-V4.1-Flash**, **Qwen3.8-27B**, **Qwen4-35B-A3B**, **Qwen3.6-35B-A3B** (opt-in), **Hy4.1-flash**, **Hy4-flash**, **Inkling 2 Mini**, **ERNIE-5.5-Flash**, **Gemma 4**, **GLM-5.3-Flash**, **Mistral 5 Nano** and **Muse Glimmer 1.5**. It runs

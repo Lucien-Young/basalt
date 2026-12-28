@@ -1,10 +1,10 @@
-﻿# Benchmark helper for branch opt/10-main-dualbus-16g (Windows PowerShell)
+﻿# Benchmark helper for opt/10-main-dualbus-16g (Windows PowerShell)
 [CmdletBinding()]
 param(
     [string]$Model = ".\models\Mistral-5-Nano-Preview-MXFP4.basalt",
     [string]$Bench = ".\bin\basalt-bench.exe",
-    [ValidateSet("std", "ctx400k", "hostkv", "deep", "all")]
-    [string]$Mode = "all",
+    [ValidateSet("std", "ctx400k", "hostkv", "all")]
+    [string]$Mode = "std",
     [int]$PoolWorkers = 0,
     [int]$VramReserveMib = 512
 )
@@ -35,12 +35,9 @@ if ($Mode -eq "std" -or $Mode -eq "all") {
 if ($Mode -eq "ctx400k" -or $Mode -eq "all") {
     Invoke-BenchRun "ctx400k" (@("--seed", "1", "-r", "3", "-p", "1024,16384,65536", "-t", "conv,struct,prose", "--", "--max-context", "409600") + $common)
 }
-if ($Mode -eq "hostkv") {
+if ($Mode -eq "hostkv" -or $Mode -eq "all") {
     $hk = @("--gpu", "0", "--kv", "fp8", "--kv-resident", "host", "--vram-reserve-mib", "$VramReserveMib", "--checkpoint-pool-mib", "1024", "--kv-pool", "on") + $extra
     Invoke-BenchRun "ctx400k_hostkv" (@("--seed", "1", "-r", "3", "-p", "1024,16384,65536", "-t", "conv,struct,prose", "--", "--max-context", "409600") + $hk)
 }
-if ($Mode -eq "deep") {
-    Invoke-BenchRun "deep_pp256k" (@("--seed", "1", "-r", "1", "-p", "262144", "-t", "conv", "--", "--max-context", "409600") + $common)
-}
 
-Write-Host "完成，日志在 $outDir。" -ForegroundColor Green
+Write-Host "Benchmark finished. Logs saved under $outDir." -ForegroundColor Green
