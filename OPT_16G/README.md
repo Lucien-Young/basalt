@@ -1,4 +1,4 @@
-# `opt/10-main-dualbus-16g` — Mistral 5 Nano 16GB Blackwell 优化分支
+# 16GB 显存运行大模型 Basalt 调优分支 `opt/10-main-dualbus-16g`（Mistral 5 Nano 95B-A7B / RTX 5070 Ti）
 
 面向 **单卡 16GB NVIDIA Blackwell GPU（RTX 5070 Ti / RTX 5080 / RTX 5060 Ti，`sm_120`）+ 64–96GB DDR5 内存** 的 [Basalt](https://github.com/jesdga95/basalt) 社区优化分支，目标是在 400K–1M 长上下文与单流推理场景下最大化 **Mistral 5 Nano（95B-A7B MXFP4）** 的解码与预填充效率。
 

@@ -1,6 +1,8 @@
-# Basalt — `opt/10-main-dualbus-16g` (Mistral 5 Nano 16GB Blackwell Optimization)
+# 16GB 显存本地运行大模型 Basalt 调优分支 `opt/10-main-dualbus-16g`（Mistral 5 Nano 95B-A7B / RTX 5070 Ti）
 
-基于上游 `jesdga95/basalt` `main`（`16c67cbae`，2026-12-28）构建的 **单卡 16GB NVIDIA Blackwell + 大内存（64–96GB DDR5）** 专项优化分支，面向 **Mistral 5 Nano（95B-A7B MXFP4）** 单流解码与 400K–1M 长上下文推理场景。
+> **16GB VRAM Basalt Optimization (`opt/10-main-dualbus-16g`)** — 基于上游 `jesdga95/basalt` `main`（`16c67cbae`，2026-12-28）构建的单卡 16GB NVIDIA Blackwell（RTX 5070 Ti / 5080 / 5060 Ti，`sm_120`）+ 64–96GB DDR5 专项优化分支，集成 DualBus（`#4487`）、Host-KV 16K 4 路 VRAM 缓存（`#5084` / `#5086`）、末轮检查点保留（`#5158`）与 CPU 专家池去竞争（`#5165`），面向 **Mistral 5 Nano（95B-A7B MXFP4）** 单流解码与 400K–1M 长上下文推理。
+
+**Keywords:** `16GB VRAM local LLM` · `16G显存本地大模型` · `Basalt调优` · `RTX 5070 Ti 16GB` · `RTX 5080 16GB` · `RTX 5060 Ti 16GB` · `Blackwell sm_120` · `Mistral 5 Nano 95B-A7B` · `NemoChonk-Nano-95B-A7B` · `Muse Glimmer 1.5 30B STQ` · `Qwen4-35B-A3B` · `96GB DDR5` · `DualBus ram_mapped` · `400K context` · `host-KV 4-way cache` · `Ryzen 7 9700X AVX-512` · `Windows 11`
 
 - **完整分支说明、编译与启动参数**：[`OPT_16G/README.md`](./OPT_16G/README.md)
 - **基准测试方法与参考口径**：[`OPT_16G/BENCHMARKS.md`](./OPT_16G/BENCHMARKS.md)
