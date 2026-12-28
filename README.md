@@ -4,6 +4,7 @@
 
 - **完整分支说明、编译与启动参数**：[`OPT_16G/README.md`](./OPT_16G/README.md)
 - **基准测试方法与参考口径**：[`OPT_16G/BENCHMARKS.md`](./OPT_16G/BENCHMARKS.md)
+- **硬件、BIOS、显卡超频与系统级提速指南**：[`OPT_16G/TUNING.md`](./OPT_16G/TUNING.md)
 - **默认 400K 配置文件**：[`basalt_config_16g.json`](./basalt_config_16g.json)
 
 ---
