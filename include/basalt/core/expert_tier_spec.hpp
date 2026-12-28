@@ -151,6 +151,8 @@ struct ExpertTierSpec {
     bool sparse_down = false;
     /// Target layers whose MXFP4 down planes may be packed in place when RAM and the main card each own experts.
     int mxfp4_sector_layers = 0;
+    /// The model's kernels read experts from the RAM tier themselves (ExpertTier::pinned_device): it is registered mapped.
+    bool ram_mapped = false;
     bool weight_home_copies = false;        ///< distribute elastic ext_ copy slots by layer_weights when homes_.main > 0
     bool prefer_copy_on_cold_tie = false;   ///< prefer evicting a cold ext_ copy slot over a base home on equal capacity
     bool refill_beside_windows = false;     ///< the model calls refill() behind its windows: displaced ext_ copies come back there, a

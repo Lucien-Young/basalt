@@ -307,7 +307,7 @@ bool ExpertTier::load_ram(core::LoadPlan& plan, std::string& err) {
                 auto& pin = ram_pins_[(size_t) l];
                 if (pin.registered_bytes || !pin.refused.empty()) return;
                 if (cudaSetDevice(main_device) == cudaSuccess)
-                    pin = core::pin_ram(ram_allocations_[(size_t) l], {}, false);
+                    pin = core::pin_ram(ram_allocations_[(size_t) l], {}, s_.ram_mapped);
                 else
                     (void) cudaGetLastError();   // retry on the owning thread at land_ram
             });
@@ -603,21 +603,23 @@ bool ExpertTier::land_ram(std::string& err) {
         if (s_.diag_tier_pin_layers >= 0 && s_.diag_tier_pin_layers < n_layers_) {
             ram_pins_.assign((size_t) n_layers_, {});
             for (int l = 0; l < s_.diag_tier_pin_layers; ++l)
-                ram_pins_[(size_t) l] = core::pin_ram(ram_allocations_[(size_t) l], {}, /*mapped=*/false);
+                ram_pins_[(size_t) l] = core::pin_ram(ram_allocations_[(size_t) l], {}, s_.ram_mapped);
             for (int l = s_.diag_tier_pin_layers; l < n_layers_; ++l) {
                 ram_pins_[(size_t) l].capped = true;
                 ram_pins_[(size_t) l].refused = "diag pin layer cap";
                 ram_pins_[(size_t) l].lock_note = "none (kept pageable)";
             }
         } else if (ram_pins_.empty()) {
-            ram_pins_ = core::pin_ram_spans(ram_allocations_, /*mapped=*/false);
+            ram_pins_ = core::pin_ram_spans(ram_allocations_, s_.ram_mapped);
         } else {
             for (size_t i = 0; i < ram_pins_.size(); ++i)
                 if (!ram_pins_[i].registered_bytes && ram_pins_[i].refused.empty())
-                    ram_pins_[i] = core::pin_ram(ram_allocations_[i], {}, false);
+                    ram_pins_[i] = core::pin_ram(ram_allocations_[i], {}, s_.ram_mapped);
         }
         if (host_pinned)
             basalt::log::info(s_.area.c_str(), "RAM expert tier: %.2f GiB CUDA-pinned through host VMM", host_pinned / 1073741824.0);
+        ram_device_.assign(s_.ram_mapped ? ram_pins_.size() : 0, nullptr);
+        for (size_t l = 0; l < ram_device_.size(); ++l) ram_device_[l] = core::pinned_ram_device(ram_pins_[l], ram_[l]);
         ++backing_epoch_;
         int unpinned = 0;
         for (const core::RamPin& p : ram_pins_) unpinned += p.registered_bytes == 0;
