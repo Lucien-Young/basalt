@@ -39,6 +39,7 @@
 
 - **完整构建、启动与调优文档**：[`START_HERE.md`](./START_HERE.md) ｜ [`opt/10-main-dualbus-16g` 详细说明](https://github.com/Lucien-Young/basalt/blob/opt/10-main-dualbus-16g/OPT_16G/README.md)
 - **硬件、BIOS、显卡超频与系统级提速指南**：[`TUNING.md`](./TUNING.md)（含核显释放显存、9700X BIOS 推荐参数、RTX 5070 Ti 超频数值与 Windows 11 必做调优）
+- **OpenCode 搭配 Basalt 最佳实践**：[`OPENCODE.md`](./OPENCODE.md)（推荐版本、`opencode.json` 模板、LSP/MCP 选型与本地避坑）
 - **拉取并切换至推荐分支**：
   ```bash
   git clone https://github.com/Lucien-Young/basalt.git

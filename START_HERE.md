@@ -79,3 +79,5 @@ Windows PowerShell：
 3. **基准对比方法**：使用 `OPT_16G/run-bench.sh`（或 `.ps1`）的 `std` / `ctx400k` / `hostkv` 模式，在固定功耗墙与相同采样种子下执行 ABBA 交错测试；日常对话关注 `conv` 与 `prose`（`temperature=0.6`），而非仅看 greedy 模式下的 `struct` 峰值。
 
 更多硬件层与 Windows 提速方案（核显输出释放显存、AM5/9700X BIOS 推荐参数、RTX 5070 Ti 超频参考值与 Windows 11 系统调优）详见 **[`TUNING.md`](./TUNING.md)**。
+
+接入本地编码 Agent（OpenCode v2.6+ 配置、推荐工具/MCP 与避坑指南）详见 **[`OPENCODE.md`](./OPENCODE.md)**。
