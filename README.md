@@ -7,6 +7,7 @@
 - **完整分支说明、编译与启动参数**：[`OPT_16G/README.md`](./OPT_16G/README.md)
 - **基准测试方法与参考口径**：[`OPT_16G/BENCHMARKS.md`](./OPT_16G/BENCHMARKS.md)
 - **硬件、BIOS、显卡超频与系统级提速指南**：[`OPT_16G/TUNING.md`](./OPT_16G/TUNING.md)
+- **OpenCode 搭配 Basalt 最佳实践**：[`OPT_16G/OPENCODE.md`](./OPT_16G/OPENCODE.md)
 - **默认 400K 配置文件**：[`basalt_config_16g.json`](./basalt_config_16g.json)
 
 ## 按显存 × 内存选择 Basalt 量化版本

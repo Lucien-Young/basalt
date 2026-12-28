@@ -89,6 +89,7 @@ KV_RESIDENT=host ./OPT_16G/start-5070ti.sh
 - **Windows 显存与内存配置**：若 GPU 同时连接显示器，建议将 `--vram-reserve-mib` 设为 `700`–`1024` 避免 WDDM 共享内存分页；同时在系统策略中开启「锁定内存页」并保持充足页面文件容量。
 - **避免 WSL2 与 `--mmap-experts`**：WSL2 会大幅限制锁页内存上限；96GB 物理内存足以零溢出常驻全部路由专家，无需文件映射回退。
 - **进阶硬件与 Windows 调优**：核显输出、AM5/9700X BIOS 推荐参数、RTX 5070 Ti 显存/核心超频数值及 Windows 11 必做配置见 **[`OPT_16G/TUNING.md`](./TUNING.md)**。
+- **OpenCode 编码 Agent 接入**：推荐版本、`opencode.json` 模板、LSP/MCP 选型与避坑见 **[`OPT_16G/OPENCODE.md`](./OPENCODE.md)**。
 
 ## 基准测试
 
