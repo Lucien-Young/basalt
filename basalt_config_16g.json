@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "server": {
+    "port": 8080
+  },
+  "engine": {
+    "max-context": 409600,
+    "kv": "fp8",
+    "kv-pool": "on",
+    "spec": 4,
+    "max-running": 1,
+    "vram-reserve-mib": 512,
+    "ram-reserve-mib": 8192,
+    "checkpoint-pool-mib": 1024
+  },
+  "models": [
+    {
+      "model": "models/Mistral-5-Nano-Preview-MXFP4.basalt"
+    }
+  ]
+}
